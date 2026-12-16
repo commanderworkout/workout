@@ -101,7 +101,8 @@
     const ws = [...new Set(sets.map(s => s.w))];
     const reps = sets.map(s => s.r).join(', ');
     if (kind !== 'weighted') return reps + ' reps';
-    return reps + ' @ ' + (ws.length === 1 ? ws[0] : sets.map(s => s.w).join('/')) + ' kg';
+    const r2 = w => Math.round(w * 100) / 100;
+    return reps + ' @ ' + (ws.length === 1 ? r2(ws[0]) : sets.map(s => r2(s.w)).join('/')) + ' kg';
   }
 
   // Returns {kind, target, sets:[{reps, weight, dur, dist, incline}], reason, last, lastVol, warn}
