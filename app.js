@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.0';
+  const VERSION = '2.1';
   const $app = document.getElementById('app');
   const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
@@ -12,14 +12,14 @@
   let cfg = Object.assign({ url: '', token: '', mute: false, gear: ['Dumbbells', 'Bench', 'Bodyweight'], dbMax: 22.5 }, store.get('cfg', {}));
   let data = store.get('data', null);
   let queue = store.get('queue', {});          // sets waiting to sync
-  let wqueue = store.get('wqueue', {});        // body weight entries waiting to sync
+  let bqueue = store.get('bqueue', {});        // body scans waiting to sync
   let session = store.get('session', null);
   let view = session ? 'session' : 'home';
   let awayPick = { day: 'Upper A' };
   let syncing = false, lastError = '';
   Sound.setMuted(cfg.mute);
 
-  const save = () => { store.set('queue', queue); store.set('wqueue', wqueue); store.set('session', session); };
+  const save = () => { store.set('queue', queue); store.set('bqueue', bqueue); store.set('session', session); };
   const saveData = () => store.set('data', data);
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const pad = n => String(n).padStart(2, '0');
@@ -51,17 +51,17 @@
   }
 
   async function upload() {
-    const sets = Object.values(queue), weights = Object.values(wqueue);
+    const sets = Object.values(queue), body = Object.values(bqueue);
     const exSettings = store.get('exSettings', {}), newEx = store.get('newExercises', []);
-    if (!sets.length && !weights.length && !Object.keys(exSettings).length && !newEx.length) return;
+    if (!sets.length && !body.length && !Object.keys(exSettings).length && !newEx.length) return;
     if (!cfg.url || !navigator.onLine) return;
     const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: cfg.token, sets: sets.slice(0, 300), weights, exerciseSettings: exSettings, newExercises: newEx }) });
+      body: JSON.stringify({ token: cfg.token, sets: sets.slice(0, 300), body, exerciseSettings: exSettings, newExercises: newEx }) });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || 'The sheet said no');
     const v = {}; sets.forEach(x => { v[x.id] = x._v; });
     (j.saved || []).forEach(id => { if (queue[id] && queue[id]._v === v[id]) delete queue[id]; });
-    (j.savedWeights || []).forEach(id => { delete wqueue[id]; });
+    (j.savedBody || []).forEach(id => { delete bqueue[id]; });
     store.set('exSettings', {}); store.set('newExercises', []);
     save();
   }
@@ -183,7 +183,9 @@
     const work = sets.filter(s => !s.warm);
     const vol = work.reduce((a, s) => a + s.reps * s.weight * (s.load || 0), 0);
     const mins = Math.max(1, Math.round((Date.now() - new Date(session.started).getTime()) / 60000));
-    return { day: session.day, date: session.date, away: session.away, sets: work.length, vol: Math.round(vol), mins, progress, muscles: Muscles.tally(sets) };
+    const ids = [];
+    session.exercises.forEach(ex => ex.sets.forEach(s => { if (s.done) ids.push(s.id); }));
+    return { day: session.day, date: session.date, away: session.away, sets: work.length, vol: Math.round(vol), mins, progress, muscles: Muscles.tally(sets), ids, deleted: false };
   }
 
   function finishSession() {
@@ -194,10 +196,13 @@
       if (!done.length) return;
       const list = data.history[ex.name] || (data.history[ex.name] = []);
       list.unshift({ key: session.date + ' app', date: session.date, day: session.day,
-        sets: done.map((s, i) => ({ n: i + 1, r: s.reps, w: s.weight, rl: s.rl, wu: s.warm, d: s.dur, m: s.dist, inc: s.incline, flag: s.flag })) });
+        sets: done.map((s, i) => ({ n: i + 1, r: s.reps, w: s.weight, rl: s.rl, wu: s.warm, d: s.dur, m: s.dist, inc: s.incline, flag: s.flag, id: s.id })) });
       if (list.length > 3) list.length = 3;
     });
     (data.sessions || (data.sessions = [])).unshift({ date: session.date, day: session.day });
+    session.exercises.filter(ex => ex.kind === 'cardio').forEach(ex => ex.sets.filter(s => s.done).forEach(s => {
+      (data.cardio || (data.cardio = [])).unshift({ date: session.date, time: s.time, day: session.day, exercise: ex.name, reps: s.reps, dur: s.dur, dist: s.dist, inc: s.incline, id: s.id });
+    }));
     saveData();
     clearRest();
     session = null; save(); view = 'report'; render(); window.scrollTo(0, 0);
@@ -210,7 +215,7 @@
       '<h1>' + esc(title) + '</h1>' + (right || '') + '</div></header>';
   }
   function syncPill() {
-    const waiting = Object.keys(queue).length + Object.keys(wqueue).length;
+    const waiting = Object.keys(queue).length + Object.keys(bqueue).length;
     let cls = 'ok', txt = navigator.onLine ? 'Synced' : 'Offline';
     if (syncing) { cls = ''; txt = 'Syncing'; }
     else if (!cfg.url) { cls = 'warn'; txt = 'Not connected'; }
@@ -226,7 +231,8 @@
     else if (view === 'session' && session) renderSession();
     else if (view === 'report') renderReport(store.get('lastReport', null));
     else if (view === 'away' && data) renderAway();
-    else if (view === 'weight' && data) renderWeight();
+    else if (view === 'bio' && data) renderBio();
+    else if (view === 'cardio' && data) renderCardio();
     else { view = 'home'; renderHome(); }
     renderRest();
   }
@@ -255,9 +261,9 @@
     const n = st.cur.n, fullNow = MAIN.every(d => st.cur.main.has(d));
     let html = header('Workout', '', syncPill() + gear) + '<main>';
     if (lastError && navigator.onLine) html += '<p class="alert">' + esc(lastError) + '</p>';
-    html += '<section><div class="streak"><div class="stat c1"><b>' + st.streak + '</b><span>week streak</span></div><div class="stat c4 withpips">' + pipsHtml(st.pips) + '<b>' + st.fullWeeks + '</b><span>full weeks</span></div></div>' +
-      '<div class="wk">' + [0, 1, 2, 3].map(i => '<i class="' + (i < Math.min(n, 4) ? (fullNow ? 'goal' : 'on') : '') + '"></i>').join('') + '</div>' +
-      '<div class="wkl"><span>This week ' + Math.min(n, 4) + ' / 4</span><span>' + (n >= 2 ? 'Streak safe' : (2 - n) + ' to keep the streak') + (fullNow ? ' · full week' : n >= 2 ? ' · ' + (MAIN.length - st.cur.main.size) + ' to a full week' : '') + '</span></div></section>';
+    html += '<section><div class="streak"><div class="stat c1"><b>' + st.streak + '</b><span>week streak</span></div><div class="stat c4"><b>' + st.fullWeeks + '</b><span>full weeks</span></div></div>' +
+      '<div class="wkrow">' + pipsHtml([0, 1, 2, 3].map(i => (i < n ? 'gold' : 'empty'))) + '<span class="wkt">This week ' + n + (n === 1 ? ' workout' : ' workouts') + '</span><span class="wks">' +
+      (n < 2 ? (2 - n) + ' to minimum' : fullNow ? 'Minimum met · full week' : 'Minimum met · ' + (MAIN.length - st.cur.main.size) + ' to go') + '</span></div></section>';
     if (session) html += '<section><button class="pillbtn c5 big" data-a="resume"><span class="lbl">Continue ' + esc(session.day) + '</span><span class="meta">Workout in progress</span></button></section>';
     else if (next) html += '<section><h2 class="sec c1">Next: ' + esc(next) + '</h2><button class="pillbtn c5 engage" data-a="engage" data-day="' + esc(next) + '"><span class="lbl">Engage</span><span class="meta">' +
       data.routine.filter(r => r.day === next).length + ' exercises · about ' + estMinutes(next) + ' min</span></button></section>';
@@ -270,60 +276,241 @@
     if (short.length) html += '<section><h2 class="sec c4">Short week</h2><p class="muted">For weeks when you can only train twice.</p>' +
       short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') + '</section>';
     html += '<section><h2 class="sec c7">Away</h2><button class="pillbtn c7" data-a="away"><span class="lbl">Build away session</span><span class="meta">From the equipment you have</span></button></section>';
-    html += '<section><h2 class="sec c2">Cardio</h2><div class="pair"><button class="pillbtn c3" data-a="swim"><span class="lbl">Log swim</span></button><button class="pillbtn c2" data-a="walk"><span class="lbl">Log walk</span></button></div></section>';
-    html += weightSection();
-    if (store.get('lastReport', null)) html += '<button class="ghost" data-a="report" style="float:right">Last status report ›</button><div style="clear:both"></div>';
+    html += cardioHome();
+    html += bioSection();
+    const lr = store.get('lastReport', null);
+    if (lr && !lr.deleted) html += '<button class="ghost" data-a="report" style="float:right">Last status report ›</button><div style="clear:both"></div>';
     html += '<p class="foot-note">Plan from sheet ' + (data.fetchedAt ? new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–') + ' · v' + VERSION + '</p></main>';
     $app.innerHTML = html;
   }
 
-  // ---------- Body weight ----------
-  function weightList() {
-    const all = (data.weights || []).concat(Object.values(wqueue).filter(w => !w.deleted && !(data.weights || []).some(x => x.id === w.id)));
-    const del = new Set(Object.values(wqueue).filter(w => w.deleted).map(w => w.id));
+  // ---------- Biometrics (Body tab) ----------
+  const BODY_FIELDS = [
+    ['Body', [['kg', 'Weight', 'kg', 0.1]]],
+    ['Structural mass', [['muscle', 'Muscle total', 'kg', 0.1], ['torso', 'Torso', 'kg', 0.1], ['rarm', 'Right arm', 'kg', 0.01], ['larm', 'Left arm', 'kg', 0.01], ['rleg', 'Right leg', 'kg', 0.01], ['lleg', 'Left leg', 'kg', 0.01]]],
+    ['Fuel reserves', [['fatpct', 'Body fat', '%', 0.1], ['fatkg', 'Fat', 'kg', 0.1], ['visceral', 'Visceral fat', 'kg', 0.1], ['essential', 'Essential fat', 'kg', 0.1], ['reserve', 'Fat reserve', 'kg', 0.1], ['excess', 'Excess fat', 'kg', 0.1]]]
+  ];
+  function bodyList() {
+    const base = data.body || [];
+    const pending = Object.values(bqueue);
+    const del = new Set(pending.filter(w => w.deleted).map(w => w.id));
+    const all = base.filter(w => !pending.some(p => p.id === w.id && !p.deleted)).concat(pending.filter(w => !w.deleted));
     return all.filter(w => !del.has(w.id)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   }
-  function weightSection() {
-    const list = weightList(), last = list[list.length - 1];
-    let stats = '<p class="muted">No entries yet.</p>';
-    if (last) {
-      const ref = parseD(last.date); ref.setDate(ref.getDate() - 30);
-      const old = list.filter(w => w.date <= today(ref)).pop() || list[0];
-      const d = Math.round((last.kg - old.kg) * 10) / 10;
-      stats = '<div class="stats"><div class="stat c2"><b>' + last.kg.toFixed(1) + '</b><span>kg now</span></div><div class="stat c4"><b>' + (d > 0 ? '+' : '') + d.toFixed(1) + '</b><span>kg in 30 days</span></div></div>';
-    }
-    return '<section><h2 class="sec c6">' + (last ? '<span class="count">' + fmtDate(last.date) + '</span>' : '') + 'Body weight</h2>' + stats +
-      '<div class="pair" style="margin-top:8px"><button class="pillbtn c1" data-a="logweight"><span class="lbl">Log weight</span></button><button class="pillbtn c6" data-a="weightview"><span class="lbl">History</span></button></div></section>';
+  // Latest value of a field, and its change against the entry about 30 days earlier.
+  function latest(key) {
+    const list = bodyList().filter(w => w[key] != null && w[key] !== '');
+    const last = list[list.length - 1];
+    if (!last) return null;
+    const ref = parseD(last.date); ref.setDate(ref.getDate() - 30);
+    const old = list.filter(w => w.date <= today(ref)).pop() || list[0];
+    return { v: Number(last[key]), d: Math.round((last[key] - old[key]) * 10) / 10, date: last.date, has30: old !== last };
   }
-  function weightSheet() {
-    const list = weightList(), last = list[list.length - 1];
-    const bg = sheet('<h3>Log weight</h3><p>' + (last ? 'Last: ' + last.kg.toFixed(1) + ' kg on ' + fmtDate(last.date) : 'First entry') + '</p>' +
-      '<label>Weight</label>' + miniStepper('wkg', last ? last.kg.toFixed(1) : 80, 'kg', 0.1) +
-      '<label>Date</label><input class="field" type="date" id="wdate" value="' + today() + '">' +
-      '<button class="pillbtn c1 big" id="savew" style="margin-top:18px"><span class="lbl">Save weight</span></button>');
+  const sign = d => (d > 0 ? '+' : '') + d.toFixed(1);
+  function bioSection() {
+    const w = latest('kg'), m = latest('muscle');
+    const stats = w || m ? '<div class="stats">' + (w ? '<div class="stat c2"><b>' + w.v.toFixed(1) + '</b><span>kg weight' + (w.has30 ? ' · ' + sign(w.d) : '') + '</span></div>' : '') +
+      (m ? '<div class="stat c4"><b>' + m.v.toFixed(1) + '</b><span>kg muscle' + (m.has30 ? ' · ' + sign(m.d) : '') + '</span></div>' : '') + '</div>' : '<p class="muted">No scans yet.</p>';
+    const last = bodyList().slice(-1)[0];
+    return '<section><h2 class="sec c6">' + (last ? '<span class="count">' + fmtDate(last.date) + '</span>' : '') + 'Biometrics</h2>' + stats +
+      '<div class="pair" style="margin-top:8px"><button class="pillbtn c1" data-a="logscan"><span class="lbl">Log scan</span></button><button class="pillbtn c6" data-a="bio"><span class="lbl">Systems</span></button></div></section>';
+  }
+  function scanSheet() {
+    const last = bodyList().slice(-1)[0] || {};
+    let h = '<h3>Log scan</h3><p>Starts from your last scan. Switch off a field your scale did not measure.</p>';
+    BODY_FIELDS.forEach(([grp, fields]) => {
+      h += '<div class="grp">' + grp + '</div><div class="fl">' + fields.map(([k, label, unit, step]) => {
+        const v = last[k] != null ? last[k] : (k === 'kg' ? 80 : '');
+        return '<label class="fk"><input type="checkbox" data-k="' + k + '"' + (v !== '' ? ' checked' : '') + '><span>' + label + '</span></label>' + miniStepper('f_' + k, v === '' ? 0 : v, unit, step);
+      }).join('') + '</div>';
+    });
+    h += '<label>Date</label><input class="field" type="date" id="bdate" value="' + today() + '"><button class="pillbtn c1 big" id="saveb" style="margin-top:14px"><span class="lbl">Save scan</span></button>';
+    const bg = sheet(h);
     wireSteppers(bg);
-    bg.querySelector('#savew').addEventListener('click', () => {
-      const w = { id: uid(), date: bg.querySelector('#wdate').value || today(), time: nowTime(), kg: Math.round(num(bg.querySelector('#wkg').value) * 10) / 10 };
-      if (!w.kg) return;
-      wqueue[w.id] = w; save(); closeSheet(); render(); toast('Weight saved'); sync();
+    bg.querySelectorAll('.fl input[inputmode]').forEach(inp => inp.addEventListener('input', () => { const c = bg.querySelector('[data-k="' + inp.id.slice(2) + '"]'); if (c) c.checked = true; }));
+    bg.querySelector('#saveb').addEventListener('click', () => {
+      const e = { id: uid(), date: bg.querySelector('#bdate').value || today(), time: nowTime() };
+      BODY_FIELDS.forEach(([, fields]) => fields.forEach(([k]) => {
+        const on = bg.querySelector('[data-k="' + k + '"]').checked, v = num(bg.querySelector('#f_' + k).value);
+        e[k] = on && v > 0 ? Math.round(v * 100) / 100 : null;
+      }));
+      if (e.kg == null && e.muscle == null && e.fatpct == null) { toast('Fill in at least one value'); return; }
+      bqueue[e.id] = e; save(); closeSheet(); render(); toast('Scan saved'); sync();
     });
   }
-  function renderWeight() {
-    const list = weightList(), recent = list.filter(w => w.date >= (() => { const d = new Date(); d.setDate(d.getDate() - 60); return today(d); })());
-    let chart = '<p class="muted">Log a few entries to see a trend.</p>';
-    if (recent.length >= 2) {
-      const W = 300, H = 150, P = 26, xs = recent.map(w => parseD(w.date).getTime()), ys = recent.map(w => w.kg);
-      const lo = Math.floor(Math.min(...ys) - 0.5), hi = Math.ceil(Math.max(...ys) + 0.5), x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1;
-      const X = x => P + (x - x0) / Math.max(1, x1 - x0) * (W - P - 8), Y = y => 8 + (hi - y) / Math.max(0.1, hi - lo) * (H - 30);
-      const ticks = [lo, Math.round((lo + hi) / 2), hi].map(v => '<line class="gl" x1="' + P + '" x2="' + W + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text class="ax" x="' + (P - 4) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + v + '</text>').join('');
-      chart = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="wchart">' + ticks + '<text class="ax" x="' + P + '" y="' + (H - 6) + '">' + fmtDate(recent[0].date) + '</text><text class="ax" x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + fmtDate(recent[recent.length - 1].date) + '</text>' +
-        '<polyline class="wl" points="' + recent.map((w, i) => X(xs[i]).toFixed(1) + ',' + Y(w.kg).toFixed(1)).join(' ') + '"/><circle class="wd" r="4" cx="' + X(xs[xs.length - 1]) + '" cy="' + Y(ys[ys.length - 1]) + '"/></svg>';
-    }
-    const rows = list.slice().reverse().slice(0, 40).map(w => '<div class="wrow"><span>' + fmtDay(w.date) + '</span><b>' + w.kg.toFixed(1) + ' kg</b><button class="x" data-a="delweight" data-id="' + esc(w.id) + '">×</button></div>').join('');
-    $app.innerHTML = header('Body weight', 'home', '') + '<main><section><h2 class="sec c6"><span class="count">Last 60 days</span>Trend</h2><div class="chartbox">' + chart + '</div></section>' +
-      '<section><h2 class="sec c4">Entries</h2>' + (rows || '<p class="muted">No entries yet.</p>') + '</section></main>' +
-      '<div class="foot"><button class="pillbtn c1 big" data-a="logweight"><span class="lbl">Log weight</span></button></div>';
+  function bodyFigure(L) {
+    const v = k => (L[k] ? L[k].v.toFixed(2) + ' KG' : '–');
+    const part = (k, x, y, w, h, c) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + Math.min(w, h) / 2.2 + '" fill="' + c + '" fill-opacity="' + (L[k] ? .42 : .06) + '" stroke="' + c + '"/>';
+    const lab = (x1, y, x2, anchor, tx, name, k, c) => '<path d="M' + x1 + ' ' + y + ' H' + x2 + '" stroke="' + c + '" stroke-width=".9"/><text x="' + tx + '" y="' + (y - 5) + '" fill="' + c + '" text-anchor="' + anchor + '">' + name + '</text><text x="' + tx + '" y="' + (y + 9) + '" fill="#f1ede6" text-anchor="' + anchor + '">' + v(k) + '</text>';
+    return '<svg viewBox="0 0 300 250" class="bodyfig"><circle cx="150" cy="26" r="16" fill="#0c0e18" stroke="#5a6396"/>' +
+      part('torso', 122, 46, 56, 86, '#ff9e3d') + part('rarm', 96, 50, 20, 80, '#8f9dff') + part('larm', 184, 50, 20, 80, '#8f9dff') +
+      part('rleg', 126, 138, 22, 98, '#c79cf0') + part('lleg', 152, 138, 22, 98, '#c79cf0') +
+      '<g font-size="11" font-weight="700" letter-spacing=".06em">' + lab(150, 80, 240, 'end', 296, 'TORSO', 'torso', '#ff9e3d') + lab(106, 90, 60, 'start', 4, 'RIGHT ARM', 'rarm', '#8f9dff') +
+      lab(194, 120, 240, 'end', 296, 'LEFT ARM', 'larm', '#8f9dff') + lab(137, 190, 60, 'start', 4, 'RIGHT LEG', 'rleg', '#c79cf0') + lab(163, 210, 240, 'end', 296, 'LEFT LEG', 'lleg', '#c79cf0') + '</g></svg>';
   }
+  function trendChart(list, key, unit) {
+    const d0 = new Date(); d0.setDate(d0.getDate() - 60);
+    const pts = list.filter(w => w[key] != null && w.date >= today(d0));
+    if (pts.length < 2) return '<p class="muted">Log a few entries to see a trend.</p>';
+    const W = 300, H = 140, P = 28, xs = pts.map(w => parseD(w.date).getTime()), ys = pts.map(w => Number(w[key]));
+    const lo = Math.floor(Math.min(...ys) - 0.5), hi = Math.ceil(Math.max(...ys) + 0.5), x0 = Math.min(...xs), x1 = Math.max(...xs);
+    const X = x => P + (x - x0) / Math.max(1, x1 - x0) * (W - P - 8), Y = y => 8 + (hi - y) / Math.max(0.1, hi - lo) * (H - 30);
+    const ticks = [lo, Math.round((lo + hi) / 2), hi].map(v => '<line class="gl" x1="' + P + '" x2="' + W + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text class="ax" x="' + (P - 4) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + v + '</text>').join('');
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="wchart">' + ticks + '<text class="ax" x="' + P + '" y="' + (H - 6) + '">' + fmtDate(pts[0].date) + '</text><text class="ax" x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + fmtDate(pts[pts.length - 1].date) + '</text>' +
+      '<polyline class="wl" points="' + pts.map((w, i) => X(xs[i]).toFixed(1) + ',' + Y(ys[i]).toFixed(1)).join(' ') + '"/><circle class="wd" r="4" cx="' + X(xs[xs.length - 1]) + '" cy="' + Y(ys[ys.length - 1]) + '"/></svg>';
+  }
+  function renderBio() {
+    const list = bodyList(), L = {};
+    ['kg', 'muscle', 'torso', 'rarm', 'larm', 'rleg', 'lleg', 'fatpct', 'fatkg', 'visceral', 'essential', 'reserve', 'excess'].forEach(k => { L[k] = latest(k); });
+    const ch = x => (x && x.has30 ? '<span>' + sign(x.d) + ' in 30 days</span>' : '<span>no earlier scan</span>');
+    const bal = (a, b) => (L[a] && L[b] ? Math.round(Math.min(L[a].v, L[b].v) / Math.max(L[a].v, L[b].v) * 1000) / 10 + '%' : '–');
+    const lastScan = list.slice(-1)[0];
+    let html = header('Biometrics', 'home', '') + '<main><p class="logcode">Systems log ' + (lastScan ? logCode(lastScan.date).slice(4) + ' · scan ' + list.length : '· no scans') + '</p>';
+    html += '<section><h2 class="sec c3">' + (L.muscle ? '<span class="count">' + fmtDate(L.muscle.date) + '</span>' : '') + 'Structural mass</h2>' +
+      (L.muscle ? '<div class="stats"><div class="stat c2"><b>' + L.muscle.v.toFixed(1) + '</b><span>kg muscle</span></div><div class="stat c7"><b>' + (L.muscle.has30 ? (L.muscle.d >= 0 ? '▲ ' : '▼ ') + Math.abs(L.muscle.d).toFixed(1) : '–') + '</b><span>kg in 30 days</span></div></div>' : '<p class="muted">No muscle readings yet.</p>') +
+      '<div class="hullbox" style="margin-top:8px;padding:10px">' + bodyFigure(L) + '<p class="muted" style="text-align:center;margin:4px 0 0">Left–right balance: arms ' + bal('rarm', 'larm') + ' · legs ' + bal('rleg', 'lleg') + '</p></div></section>';
+    html += '<section><h2 class="sec c5">' + (L.fatkg || L.fatpct ? '<span class="count">' + fmtDate((L.fatkg || L.fatpct).date) + '</span>' : '') + 'Fuel reserves</h2><div class="tri3">' +
+      '<div class="stat c1"><b>' + (L.fatpct ? L.fatpct.v.toFixed(1) : '–') + '</b><span>% body fat</span></div><div class="stat c6"><b>' + (L.fatkg ? L.fatkg.v.toFixed(1) : '–') + '</b><span>kg fat</span></div>' +
+      '<div class="stat c4"><b>' + (L.visceral ? L.visceral.v.toFixed(1) : '–') + '</b><span>kg visceral</span></div></div>' +
+      '<div class="chg"><span>Body fat ' + ch(L.fatpct).replace(/<\/?span>/g, '') + '</span><span>Visceral ' + ch(L.visceral).replace(/<\/?span>/g, '') + '</span></div>';
+    const e = L.essential, r = L.reserve, x = L.excess;
+    if (e || r || x) {
+      const tot = (e ? e.v : 0) + (r ? r.v : 0) + (x ? x.v : 0) || 1;
+      const seg = (o, c) => (o ? '<i style="width:' + (o.v / tot * 100) + '%;background:' + c + '">' + o.v.toFixed(1) + '</i>' : '');
+      html += '<div class="panel" style="margin-top:8px"><div class="gk"><span>Fat breakdown</span><span>' + tot.toFixed(1) + ' kg</span></div><div class="comp">' + seg(e, 'var(--c7)') + seg(r, 'var(--c1)') + seg(x, 'var(--c5)') + '</div>' +
+        '<div class="lg"><span><i style="background:var(--c7)"></i>Essential</span><span><i style="background:var(--c1)"></i>Reserve</span><span><i style="background:var(--c5)"></i>Excess</span></div></div>';
+    }
+    html += '</section><section><h2 class="sec c2"><span class="count">Last 60 days</span>Weight</h2><div class="chartbox">' + trendChart(list, 'kg', 'kg') + '</div></section>';
+    html += '<section><h2 class="sec c4">Scans</h2>' + (list.slice().reverse().slice(0, 30).map(w => '<div class="wrow"><span>' + fmtDate(w.date) + '</span><b>' + [w.kg != null ? Number(w.kg).toFixed(1) + ' kg' : '', w.muscle != null ? 'muscle ' + Number(w.muscle).toFixed(1) : '', w.fatpct != null ? Number(w.fatpct).toFixed(1) + '% fat' : ''].filter(Boolean).join(' · ') +
+      '</b><button class="x" data-a="delscan" data-id="' + esc(w.id) + '">×</button></div>').join('') || '<p class="muted">No scans yet.</p>') + '</section></main>' +
+      '<div class="foot"><button class="pillbtn c1 big" data-a="logscan"><span class="lbl">Log scan</span></button></div>';
+    $app.innerHTML = html;
+  }
+
+  // ---------- Cardio progress ----------
+  let cardioTab = 'Swim';
+  const isSwim = c => /^Swim/.test(c.exercise), isWalk = c => /walking|treadmill/i.test(c.exercise);
+  function cardioRows() {
+    const del = new Set(Object.values(queue).filter(q => q.deleted).map(q => q.id));
+    return (data.cardio || []).filter(c => !c.id || !del.has(c.id));
+  }
+  // One entry per swim or walk: rows logged together share date and time.
+  function cardioSessions(filter) {
+    const m = {};
+    cardioRows().filter(filter).forEach(c => { const k = c.date + ' ' + c.time; (m[k] || (m[k] = { key: k, date: c.date, time: c.time, rows: [] })).rows.push(c); });
+    return Object.values(m).sort((a, b) => b.key.localeCompare(a.key));
+  }
+  const laps = s => s.rows.reduce((a, r) => a + r.reps, 0);
+  const walkDist = s => s.rows.reduce((a, r) => a + r.dist, 0), walkDur = s => s.rows.reduce((a, r) => a + r.dur, 0);
+  const climb = s => s.rows.reduce((a, r) => a + r.dist * r.inc / 100, 0);
+  const monthKey = d => d.slice(0, 7);
+  function lastMonthKey() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return today(d).slice(0, 7); }
+
+  function cardioHome() {
+    const ws = weekStart(), weeks = [];
+    for (let i = 7; i >= 0; i--) { const d = parseD(ws); d.setDate(d.getDate() - 7 * i); weeks.push(today(d)); }
+    const swims = cardioSessions(isSwim), walks = cardioSessions(isWalk);
+    const swimW = weeks.map(w => swims.filter(s => weekStart(s.date) === w).length);
+    const walkW = weeks.map(w => walks.filter(s => weekStart(s.date) === w).reduce((a, s) => a + walkDist(s), 0) / 1000);
+    const bars = (vals, color) => { const mx = Math.max(1, ...vals); return '<div class="mini">' + vals.map((v, i) => '<i class="' + (i === vals.length - 1 ? 'cur' : '') + '" style="height:' + Math.max(4, v / mx * 46) + 'px' + (i === vals.length - 1 ? '' : ';background:' + color) + '"></i>').join('') + '</div>'; };
+    let h = '<section><h2 class="sec c7">Cardio</h2><div class="panel">' +
+      '<div class="mh"><b style="color:var(--c7)">Swims per week</b><span>this week ' + swimW[7] + '</span></div>' + bars(swimW, 'var(--c7)') +
+      '<div class="mh" style="margin-top:12px"><b style="color:var(--c6)">Walk km per week</b><span>this week ' + walkW[7].toFixed(1) + '</span></div>' + bars(walkW, 'var(--c6)') + '</div>' +
+      '<div class="pair" style="margin-top:8px"><button class="pillbtn c3" data-a="swim"><span class="lbl">Log swim</span></button><button class="pillbtn c2" data-a="walk"><span class="lbl">Log walk</span></button></div>' +
+      '<button class="pillbtn c4" data-a="cardio" style="margin-top:0"><span class="lbl">Cardio log</span><span class="meta">Progress and recent entries</span></button></section>';
+    const longest = swims.slice().sort((a, b) => laps(b) - laps(a))[0];
+    const most = walks.slice().sort((a, b) => climb(b) - climb(a))[0];
+    const fast = walks.filter(s => walkDur(s) >= 600 && walkDist(s) > 0).sort((a, b) => walkDist(b) / walkDur(b) - walkDist(a) / walkDur(a))[0];
+    const rec = (t, v, sub) => '<div class="best"><b>' + t + '</b><span>' + v + '</span><small>' + sub + '</small></div>';
+    if (longest || most || fast) h += '<section><h2 class="sec c1">Records</h2>' +
+      (longest ? rec('Longest swim', laps(longest) + ' laps', fmtDate(longest.date) + ' · ' + longest.rows.map(r => r.exercise.replace('Swim: ', '').toLowerCase() + ' ' + r.reps).join(', ')) : '') +
+      (most && climb(most) > 0 ? rec('Most climb in one walk', Math.round(climb(most)) + ' m', fmtDate(most.date) + ' · ' + (walkDist(most) / 1000).toFixed(1) + ' km at ' + most.rows[0].inc + '%') : '') +
+      (fast ? rec('Fastest walk', (walkDist(fast) / walkDur(fast) * 3.6).toFixed(1) + ' km/h', fmtDate(fast.date) + ' · ' + (walkDist(fast) / 1000).toFixed(1) + ' km in ' + Math.round(walkDur(fast) / 60) + ' min') : '') + '</section>';
+    return h;
+  }
+
+  function renderCardio() {
+    const mk = monthKey(today()), lm = lastMonthKey();
+    let body = '';
+    if (cardioTab === 'Swim') {
+      const all = cardioSessions(isSwim), month = all.filter(s => monthKey(s.date) === mk), prev = all.filter(s => monthKey(s.date) === lm);
+      const ml = month.reduce((a, s) => a + laps(s), 0), pl = prev.reduce((a, s) => a + laps(s), 0);
+      const ch = pl ? Math.round((ml - pl) / pl * 100) : null;
+      body += '<section><div class="tri3"><div class="stat c7"><b>' + ml + '</b><span>laps this month</span></div><div class="stat c3"><b>' + (month.length ? Math.round(ml / month.length) : '–') + '</b><span>laps per swim</span></div>' +
+        '<div class="stat c2"><b>' + (ch == null ? '–' : (ch >= 0 ? '▲ ' : '▼ ') + Math.abs(ch) + '%') + '</b><span>vs last month</span></div></div></section>';
+      const last10 = all.slice(0, 10).reverse();
+      if (last10.length) {
+        const W = 300, H = 130, mx = Math.max(10, ...last10.map(laps)), bw = Math.min(24, (W - 20) / last10.length - 6);
+        let bars = '';
+        last10.forEach((s, i) => {
+          const x = 12 + i * ((W - 20) / last10.length), free = s.rows.filter(r => /Freestyle/.test(r.exercise)).reduce((a, r) => a + r.reps, 0), other = laps(s) - free;
+          const hf = free / mx * 96, ho = other / mx * 96;
+          bars += '<rect x="' + x + '" y="' + (H - 14 - hf - ho) + '" width="' + bw + '" height="' + ho + '" rx="3" fill="#c79cf0"/><rect x="' + x + '" y="' + (H - 14 - hf) + '" width="' + bw + '" height="' + hf + '" rx="3" fill="#8fc7ff"/>' +
+            '<text x="' + (x + bw / 2) + '" y="' + (H - 18 - hf - ho) + '" class="ax" text-anchor="middle">' + laps(s) + '</text>';
+        });
+        body += '<section><h2 class="sec c3"><span class="count">Last ' + last10.length + '</span>Laps</h2><div class="panel"><svg viewBox="0 0 ' + W + ' ' + H + '" class="wchart">' + bars +
+          '<line class="gl" x1="0" x2="' + W + '" y1="' + (H - 14) + '" y2="' + (H - 14) + '"/><text class="ax" x="12" y="' + (H - 2) + '">' + fmtDate(last10[0].date) + '</text><text class="ax" x="' + W + '" y="' + (H - 2) + '" text-anchor="end">' + fmtDate(last10[last10.length - 1].date) + '</text></svg>' +
+          '<div class="lg"><span><i style="background:#8fc7ff"></i>Freestyle</span><span><i style="background:#c79cf0"></i>Other strokes</span></div></div></section>';
+      }
+      body += recentList(all.slice(0, 12), s => laps(s) + ' laps · ' + s.rows.map(r => r.exercise.replace('Swim: ', '').toLowerCase() + (s.rows.length > 1 ? ' ' + r.reps : '')).join(', '));
+    } else {
+      const all = cardioSessions(isWalk), month = all.filter(s => monthKey(s.date) === mk);
+      const km = month.reduce((a, s) => a + walkDist(s), 0) / 1000, cl = month.reduce((a, s) => a + climb(s), 0), dur = month.reduce((a, s) => a + walkDur(s), 0);
+      body += '<section><div class="tri3"><div class="stat c1"><b>' + km.toFixed(1) + '</b><span>km this month</span></div><div class="stat c6"><b>' + Math.round(cl) + '</b><span>m climbed</span></div>' +
+        '<div class="stat c4"><b>' + (dur ? (km * 1000 / dur * 3.6).toFixed(1) : '–') + '</b><span>km/h average</span></div></div></section>';
+      const last10 = all.slice(0, 10).reverse();
+      if (last10.length) {
+        const W = 300, H = 130, mxD = Math.max(1000, ...last10.map(walkDist)), step = (W - 30) / Math.max(1, last10.length - 1);
+        const X = i => 16 + i * step, Y = d => H - 20 - d / mxD * (H - 40);
+        const inc = last10.map((s, i) => '<rect x="' + (X(i) - 7) + '" y="' + (H - 20 - s.rows[0].inc * 5) + '" width="14" height="' + s.rows[0].inc * 5 + '" rx="2" fill="#d8a878" opacity=".55"/>').join('');
+        const line = last10.map((s, i) => X(i).toFixed(1) + ',' + Y(walkDist(s)).toFixed(1)).join(' ');
+        body += '<section><h2 class="sec c1"><span class="count">Last ' + last10.length + '</span>Walks</h2><div class="panel"><svg viewBox="0 0 ' + W + ' ' + H + '" class="wchart">' + inc +
+          '<polyline points="' + line + '" fill="none" stroke="#ff9e3d" stroke-width="2.2"/>' + last10.map((s, i) => '<circle cx="' + X(i) + '" cy="' + Y(walkDist(s)) + '" r="3" fill="#ff9e3d"/>').join('') +
+          '<line class="gl" x1="0" x2="' + W + '" y1="' + (H - 20) + '" y2="' + (H - 20) + '"/><text class="ax" x="16" y="' + (H - 6) + '">' + fmtDate(last10[0].date) + '</text><text class="ax" x="' + W + '" y="' + (H - 6) + '" text-anchor="end">' + fmtDate(last10[last10.length - 1].date) + '</text></svg>' +
+          '<div class="lg"><span><i style="background:#ff9e3d"></i>Distance</span><span><i style="background:#d8a878"></i>Incline</span></div></div><p class="muted">Climb = distance × incline. 2 km at 7% is 140 m up.</p></section>';
+      }
+      body += recentList(all.slice(0, 12), s => (walkDist(s) / 1000).toFixed(1) + ' km · ' + Math.round(walkDur(s) / 60) + ' min · incline ' + s.rows[0].inc + ' · ' + Math.round(climb(s)) + ' m climb');
+    }
+    $app.innerHTML = header('Cardio', 'home', '') + '<main><div class="chips">' + ['Swim', 'Walk'].map(t => '<button class="chip' + (t === cardioTab ? ' on' : '') + '" data-a="ctab" data-t="' + t + '">' + t + '</button>').join('') + '</div>' + body + '</main>';
+  }
+  function recentList(list, line) {
+    if (!list.length) return '<section><h2 class="sec c4">Recent</h2><p class="muted">Nothing logged yet.</p></section>';
+    return '<section><h2 class="sec c4">Recent</h2>' + list.map(s => {
+      const ids = s.rows.map(r => r.id).filter(Boolean);
+      return '<div class="rec"><span class="d">' + fmtDate(s.date) + '</span><span class="v">' + esc(line(s)) + '</span>' +
+        (ids.length === s.rows.length ? '<button class="x" data-a="delcardio" data-key="' + esc(s.key) + '">×</button>' : '<span class="x0" title="From Fitbod: delete in the sheet">·</span>') + '</div>';
+    }).join('') + '</section>';
+  }
+  function deleteCardio(key) {
+    const s = cardioSessions(() => true).find(x => x.key === key); if (!s) return;
+    s.rows.forEach(r => { queue[r.id] = { id: r.id, deleted: true, date: r.date, time: r.time, day: r.day, exercise: r.exercise, set: 1, _v: 99 }; });
+    data.cardio = (data.cardio || []).filter(c => !s.rows.includes(c));
+    const i = (data.sessions || []).findIndex(x => x.date === s.date && x.day === s.rows[0].day);
+    if (i >= 0 && /^(Swim|Walk)$/.test(s.rows[0].day)) data.sessions.splice(i, 1);
+    dropFromHistory(new Set(s.rows.map(r => r.id)), x => x.key === s.key);
+    saveData(); save(); render(); toast('Deleted'); sync();
+  }
+
+  // Remove sets by id (synced history) or whole entries made in the app.
+  function dropFromHistory(ids, match) {
+    Object.keys(data.history).forEach(name => {
+      data.history[name] = data.history[name].map(h => match(h) ? null : Object.assign({}, h, { sets: h.sets.filter(x => !x.id || !ids.has(x.id)) }))
+        .filter(h => h && h.sets.length);
+    });
+  }
+
+  // ---------- Delete a finished workout ----------
+  function deleteWorkout() {
+    const r = store.get('lastReport', null); if (!r || r.deleted) return;
+    (r.ids || []).forEach(id => { queue[id] = { id, deleted: true, date: r.date, time: '', day: r.day, exercise: '', set: 1, _v: 99 }; });
+    const i = (data.sessions || []).findIndex(x => x.date === r.date && x.day === r.day);
+    if (i >= 0) data.sessions.splice(i, 1);
+    dropFromHistory(new Set(r.ids || []), x => x.date === r.date && x.day === r.day && /app$/.test(x.key));
+    data.cardio = (data.cardio || []).filter(c => !(r.ids || []).includes(c.id));
+    r.deleted = true; store.set('lastReport', r);
+    saveData(); save(); view = 'home'; render(); toast('Workout deleted'); sync();
+  }
+
 
   // ---------- Session ----------
   function blocks() {
@@ -616,13 +803,14 @@
       return '<div class="sys"><span class="nm">' + esc(Muscles.NAMES[k] || k) + '</span><span class="track"><i class="l' + lv + '" style="width:' + Math.round(v.score / max * 100) + '%"></i></span>' +
         '<span class="val">' + (v.sets % 1 ? v.sets.toFixed(1) : v.sets) + (v.sets === 1 ? ' set' : ' sets') + (v.vol ? ' · ' + fmtN(v.vol) + ' kg' : '') + '</span></div>';
     }).join('') : '<p class="muted">No strength sets logged.</p>') + '<p class="muted">Main muscle counts a full set, helper muscles half a set.</p></section>';
+    if (r.ids && r.ids.length && !r.deleted) html += '<section><button class="pillbtn delbtn" data-a="delworkout"><span class="lbl">Delete this workout</span><span class="meta">Removes every set from the sheet</span></button></section>';
     html += '</main><div class="foot"><button class="pillbtn c1 big" data-a="home"><span class="lbl">Done</span></button></div>';
     $app.innerHTML = html;
   }
 
   // ---------- Setup ----------
   function renderSettings() {
-    const waiting = Object.keys(queue).length + Object.keys(wqueue).length;
+    const waiting = Object.keys(queue).length + Object.keys(bqueue).length;
     $app.innerHTML = header('Setup', 'home', '') + '<main><section><h2 class="sec c3">Sheet link</h2>' +
       '<label>Script link (from Apps Script, ends in /exec)</label><input class="field" id="url" autocapitalize="off" autocorrect="off" value="' + esc(cfg.url) + '">' +
       '<label>Password (the TOKEN in the script)</label><input class="field" id="token" autocapitalize="off" autocorrect="off" value="' + esc(cfg.token) + '">' +
@@ -674,6 +862,7 @@
     rows.forEach((r, i) => {
       const s = Object.assign({ id: uid(), time, setNo: i + 1, rl: null, weight: 0, load: 0, warm: false, reps: 0, dur: 0, dist: 0, incline: 0 }, r);
       queueSet(s, false, ctx);
+      (data.cardio || (data.cardio = [])).unshift({ date: ctx.date, time, day, exercise: s.exercise, reps: s.reps, dur: s.dur, dist: s.dist, inc: s.incline, id: s.id });
       const list = data.history[s.exercise] || (data.history[s.exercise] = []);
       list.unshift({ key: ctx.date + ' ' + time, date: ctx.date, day, sets: [{ n: 1, r: s.reps, w: 0, rl: null, wu: false, d: s.dur, m: s.dist, inc: s.incline }] });
     });
@@ -743,9 +932,13 @@
     }
     else if (a === 'swim') swimSheet();
     else if (a === 'walk') walkSheet();
-    else if (a === 'logweight') weightSheet();
-    else if (a === 'weightview') { view = 'weight'; render(); window.scrollTo(0, 0); }
-    else if (a === 'delweight') { const id = b.dataset.id, w = weightList().find(x => x.id === id); confirmSheet('Delete ' + (w ? w.kg.toFixed(1) + ' kg on ' + fmtDate(w.date) : 'this entry') + '?', () => { wqueue[id] = Object.assign({}, w, { deleted: true }); data.weights = (data.weights || []).filter(x => x.id !== id); saveData(); save(); render(); sync(); }, 'Delete'); }
+    else if (a === 'logscan') scanSheet();
+    else if (a === 'bio') { view = 'bio'; render(); window.scrollTo(0, 0); }
+    else if (a === 'cardio') { view = 'cardio'; render(); window.scrollTo(0, 0); }
+    else if (a === 'ctab') { cardioTab = b.dataset.t; render(); }
+    else if (a === 'delcardio') confirmSheet('Delete this ' + (cardioTab === 'Swim' ? 'swim' : 'walk') + '?', () => deleteCardio(b.dataset.key), 'Delete');
+    else if (a === 'delworkout') confirmSheet('Delete this workout? Every set is removed from the sheet.', deleteWorkout, 'Delete');
+    else if (a === 'delscan') { const id = b.dataset.id, w = bodyList().find(x => x.id === id); confirmSheet('Delete the scan from ' + (w ? fmtDate(w.date) : 'this day') + '?', () => { bqueue[id] = Object.assign({}, w, { deleted: true }); data.body = (data.body || []).filter(x => x.id !== id); saveData(); save(); render(); sync(); }, 'Delete'); }
     else if (a === 'inc' || a === 'dec') {
       const step = Number(b.dataset.step) * (a === 'inc' ? 1 : -1);
       const cur = b.dataset.f === 'dur' && ex.kind === 'cardio' ? Math.round(s.dur / 60) : s[b.dataset.f];
@@ -777,7 +970,7 @@
       toast('Loading plan…');
       download().then(() => { lastError = ''; view = session ? 'session' : 'home'; render(); toast('Plan loaded'); sync(); }).catch(err => { lastError = err.message; render(); toast(err.message); });
     }
-    else if (a === 'syncnow') sync().then(() => toast(Object.keys(queue).length + Object.keys(wqueue).length ? 'Some entries still waiting' : 'All synced'));
+    else if (a === 'syncnow') sync().then(() => toast(Object.keys(queue).length + Object.keys(bqueue).length ? 'Some entries still waiting' : 'All synced'));
     else if (a === 'reload') { toast('Loading plan…'); download().then(() => { lastError = ''; render(); toast('Plan loaded'); }).catch(err => { lastError = err.message; render(); toast(err.message); }); }
     else if (a === 'mute') { cfg.mute = !cfg.mute; store.set('cfg', cfg); Sound.setMuted(cfg.mute); render(); }
   });
