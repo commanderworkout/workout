@@ -63,6 +63,6 @@
     }).map(x => Object.assign(x, { dbMax }));
   }
 
-  root.Library = { GEAR, needs, alternatives, buildAway, catalog: CAT };
+  root.Library = { GEAR, needs, alternatives, buildAway, catalog: CAT, lastDate, primary };
   if (typeof module !== 'undefined') module.exports = root.Library;
 })(typeof window !== 'undefined' ? window : globalThis);

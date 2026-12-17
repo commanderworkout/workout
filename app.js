@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.6';
+  const VERSION = '2.7';
   const $app = document.getElementById('app');
   const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
@@ -437,6 +437,7 @@
   }
   const laps = s => s.rows.reduce((a, r) => a + r.reps, 0);
   const walkDist = s => s.rows.reduce((a, r) => a + r.dist, 0), walkDur = s => s.rows.reduce((a, r) => a + r.dur, 0);
+  const tooFast = s => walkDur(s) > 0 && walkDist(s) / walkDur(s) * 3.6 > 8 && !isRun(s.rows[0] || {});
   const climb = s => s.rows.reduce((a, r) => a + r.dist * r.inc / 100, 0);
   const monthKey = d => d.slice(0, 7);
   function lastMonthKey() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return today(d).slice(0, 7); }
@@ -447,7 +448,7 @@
     const swims = cardioSessions(isSwim), walks = cardioSessions(isWalk);
     const swimW = weeks.map(w => swims.filter(s => weekStart(s.date) === w).length);
     const foot = cardioSessions(c => isWalk(c) || isRun(c)), runs = cardioSessions(isRun);
-    const walkW = weeks.map(w => foot.filter(s => weekStart(s.date) === w).reduce((a, s) => a + walkDist(s), 0) / 1000);
+    const walkW = weeks.map(w => foot.filter(s => weekStart(s.date) === w).reduce((a, s) => a + (tooFast(s) ? 0 : walkDist(s)), 0) / 1000);
     const bars = (vals, color) => { const mx = Math.max(1, ...vals); return '<div class="mini">' + vals.map((v, i) => '<i class="' + (i === vals.length - 1 ? 'cur' : '') + '" style="height:' + Math.max(4, v / mx * 46) + 'px' + (i === vals.length - 1 ? '' : ';background:' + color) + '"></i>').join('') + '</div>'; };
     let h = '<section><h2 class="sec c7">Per week</h2><div class="panel">' +
       '<div class="mh"><b style="color:var(--c7)">Swims per week</b><span>this week ' + swimW[7] + '</span></div>' + bars(swimW, 'var(--c7)') +
@@ -456,7 +457,7 @@
       '</section>';
     const longest = swims.slice().sort((a, b) => laps(b) - laps(a))[0];
     const most = walks.slice().sort((a, b) => climb(b) - climb(a))[0];
-    const fast = walks.filter(s => walkDur(s) >= 600 && walkDist(s) > 0).sort((a, b) => walkDist(b) / walkDur(b) - walkDist(a) / walkDur(a))[0];
+    const fast = walks.filter(s => !tooFast(s) && walkDur(s) >= 600 && walkDist(s) > 0).sort((a, b) => walkDist(b) / walkDur(b) - walkDist(a) / walkDur(a))[0];
     const rec = (t, v, sub) => '<div class="best"><b>' + t + '</b><span>' + v + '</span><small>' + sub + '</small></div>';
     const longRun = runs.slice().sort((a, b) => walkDist(b) - walkDist(a))[0];
     if (longest || most || fast || longRun) h += '<section><h2 class="sec c1">Records</h2>' +
@@ -878,7 +879,7 @@
     weeks.forEach(w => { const mk = w.k.slice(0, 7); let m = months.find(x => x.mk === mk); if (!m) months.push(m = { mk, weeks: [] }); m.weeks.push(w); });
     const MN = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
     h += '<div class="panel yearp"><div class="mbars' + (yearAnim ? ' anim' : '') + '" style="grid-template-columns:repeat(' + months.length + ',1fr)">' + months.map((m, ci) =>
-      '<div class="mb"><div class="col">' + m.weeks.map((w, wi) => '<i class="y' + Math.min(w.n, 4) + (w.full ? ' full' : '') + '"></i>').join('') +
+      '<div class="mb"><div class="col">' + m.weeks.map((w, wi) => '<i class="y' + Math.min(w.n, 4) + (w.full ? ' full' : '') + '"' + (yearAnim ? ' style="animation-delay:' + wi * 150 + 'ms"' : '') + '></i>').join('') +
       '</div><span>' + MN[Number(m.mk.slice(5)) - 1] + '</span></div>').join('') + '</div>' +
       '<div class="lg">' + [0, 1, 2, 3, 4].map(k => '<span><i class="y' + k + '"></i>' + (k === 4 ? '4+' : k) + '</span>').join('') + '<span><i class="y0 full"></i>Full week</span></div>' +
       '<div class="stats" style="margin-top:10px"><div class="stat c3"><b>' + weeks.filter(w => w.n >= 2).length + '<small>/52</small></b><span>weeks with 2+</span></div>' +
@@ -928,7 +929,7 @@
     }, 0);
   }
   function topUp(s) {
-    const dist = walkDist(s); if (!dist) return 0;
+    const dist = walkDist(s); if (!dist || tooFast(s)) return 0;
     const m0 = toMin(s.time), m1 = m0 + walkDur(s) / 60;
     return Math.max(0, Math.round(dist * stepsPerMetre().v - healthStepsIn(s.date, m0, m1)));
   }
@@ -941,9 +942,9 @@
     const days = [];
     for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(Object.assign({ date: today(d) }, stepsDay(today(d)))); }
     if (!(data.steps || []).length) return '<section><h2 class="sec c2">Steps</h2><p class="muted">No steps yet. Set up the Steps shortcut from the setup guide, and your Apple Health steps arrive here each morning.</p></section>';
-    const mx = Math.max(1000, ...days.map(d => d.total)), wk = days.slice(-7).filter(d => d.has), avg = wk.length ? Math.round(wk.reduce((a, d) => a + d.total, 0) / wk.length) : 0;
+    const mx = Math.max(1000, ...days.map(d => d.total)), wk = days.slice(-8, -1).filter(d => d.has), avg = wk.length ? Math.round(wk.reduce((a, d) => a + d.total, 0) / wk.length) : 0;
     const added = days.slice(-7).reduce((a, d) => a + d.add, 0), sp = stepsPerMetre();
-    return '<section><h2 class="sec c2"><span class="count">Last 14 days</span>Steps</h2><div class="panel"><div class="mh"><b style="color:var(--c2)">' + fmtN(avg) + ' a day</b><span>last 7 days</span></div>' +
+    return '<section><h2 class="sec c2"><span class="count">Last 14 days</span>Steps</h2><div class="panel"><div class="mh"><b style="color:var(--c2)">' + (wk.length ? fmtN(avg) + ' a day' : 'First day') + '</b><span>' + (wk.length ? 'last 7 full days' : 'average starts tomorrow') + '</span></div>' +
       '<div class="mini steps">' + days.map(d => '<i style="height:' + Math.max(3, d.total / mx * 60) + 'px"><u style="height:' + (d.total ? d.add / d.total * 100 : 0) + '%"></u></i>').join('') + '</div>' +
       '<div class="lg"><span><i style="background:var(--c2)"></i>Apple Health</span><span><i style="background:var(--c6)"></i>Added from logged walks and runs</span></div>' +
       '<p class="muted" style="margin:6px 0 0">' + (added ? fmtN(added) + ' steps added this week. ' : '') + (sp.own ? 'Your stride: ' + fmtN(Math.round(sp.v * 1000)) + ' steps per km' + (sp.fromSettings ? ', from the Settings tab.' : '.') : 'Stride estimate: 1,300 steps per km. Set yours on the Settings tab.') + '</p></div></section>';
@@ -1177,6 +1178,38 @@
     else { session.rest.until += Number(b.dataset.r) * 1000; session.rest.total += Number(b.dataset.r); session.rest.alerted = false; save(); renderRest(); }
   });
 
+  // ---------- Pull down to sync ----------
+  // At the top of any screen, pull down and let go past the line: send what is waiting and fetch the sheet. Not during a mission.
+  (function () {
+    let sy = 0, dy = 0, on = false, el = null;
+    const PULL = 110;
+    const bar = () => el || (el = Object.assign(document.createElement('div'), { className: 'ptr', innerHTML: '<i></i><span></span>' }), document.body.appendChild(el), el);
+    const hide = () => { if (el) { el.classList.remove('busy'); el.style.height = '0px'; } $app.style.transition = 'transform .2s ease-out'; $app.style.transform = ''; };
+    const push = (h, anim) => { $app.style.transition = anim ? 'transform .2s ease-out' : 'none'; $app.style.transform = h ? 'translateY(' + h + 'px)' : ''; };
+    document.addEventListener('touchstart', e => {
+      on = !session && !document.getElementById('sheet') && window.scrollY <= 0;
+      sy = e.touches[0].clientY; dy = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!on) return;
+      dy = e.touches[0].clientY - sy;
+      if (dy <= 0 || window.scrollY > 0) { if (window.scrollY > 0) on = false; hide(); return; }
+      const b = bar(), h = Math.min(90, dy * 0.55);
+      b.style.transition = 'none'; b.style.height = h + 'px'; push(h);
+      b.classList.toggle('ready', dy > PULL);
+      b.querySelector('span').textContent = dy > PULL ? 'Release to sync' : 'Pull to sync';
+      b.querySelector('i').style.width = Math.min(100, dy / PULL * 100) + '%';
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+      if (!on) return; on = false;
+      const b = el; if (!b) return;
+      b.style.transition = 'height .2s ease-out';
+      if (dy <= PULL) { hide(); return; }
+      b.classList.add('busy'); b.style.height = '44px'; push(44, true); b.querySelector('span').textContent = 'Syncing';
+      sync({ download: true }).then(() => { render(); hide(); toast(lastError ? 'Sync failed: ' + lastError : 'Synced'); });
+    });
+  })();
+
   // ---------- Swipe the rail to go back ----------
   // Start a swipe on the coloured rail on the left and drag right; let go past a third of the screen to go back.
   (function () {
@@ -1298,20 +1331,34 @@
     });
   }
 
-  function addExerciseSheet() {
-    const names = Object.keys(data.exercises).concat(Library.catalog.list.map(c => c.name).filter(n => !data.exercises[n])).sort();
+  // Pick an exercise: browse by muscle, or search. Your own exercises first in each group, then new ones from the catalogue.
+  function pickExercise(title, onPick, opts) {
+    opts = opts || {};
+    const names = Object.keys(data.exercises).concat(Library.catalog.list.map(c => c.name).filter(n => !data.exercises[n])).filter(n => !(opts.skip || []).includes(n));
     const eqs = Object.keys(data.settings.equipment || {});
-    const bg = sheet('<h3>Add exercise</h3><input class="field" id="q" placeholder="Search or type a new name" autocomplete="off">' +
-      '<div class="list" id="res"></div><div id="newbox" style="display:none"><label>Equipment for the new exercise</label><select class="field" id="eq">' +
+    const isOwn = n => !!data.exercises[n] && !!Library.lastDate(data, n);
+    const groupOf = n => { const p = Library.primary(n); return p ? Muscles.NAMES[p] : 'Mobility and other'; };
+    const order = Object.values(Muscles.NAMES).concat('Mobility and other');
+    const row = n => {
+      const c = !isOwn(n) && Library.catalog.get(n), info = data.exercises[n] || c || {};
+      let sub = isOwn(n) ? 'last ' + fmtDate(Library.lastDate(data, n)) : (info.equipment || '').toLowerCase();
+      if (opts.gear) { const miss = Library.needs(n, info).filter(g => !opts.gear.includes(g)); if (miss.length) sub += ' · needs ' + miss.join(', ').toLowerCase(); }
+      return '<button class="pk" data-n="' + esc(n) + '"><b>' + esc(n) + '</b><span>' + esc(sub) + '</span>' + (isOwn(n) ? '' : '<span class="newx">new' + (c && c.spine ? ' · ⚠' : '') + '</span>') + '</button>';
+    };
+    const sorted = list => list.filter(isOwn).sort((a, b) => Library.lastDate(data, b).localeCompare(Library.lastDate(data, a))).concat(list.filter(n => !isOwn(n)).sort());
+    const groups = order.map(g => ({ g, list: sorted(names.filter(n => groupOf(n) === g)) })).filter(x => x.list.length);
+    const bg = sheet('<h3>' + esc(title) + '</h3><input class="field" id="q" placeholder="Search, or type a new name" autocomplete="off">' +
+      '<div id="res"></div><div id="newbox" style="display:none"><label>Equipment for the new exercise</label><select class="field" id="eq">' +
       eqs.map(e => '<option' + (e === 'Cable' ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' +
       '<div class="row"><button class="primary" id="addnew">Add new exercise</button></div></div>');
     const q = bg.querySelector('#q'), res = bg.querySelector('#res'), newbox = bg.querySelector('#newbox');
-    const add = name => { adopt(name); session.exercises.push(buildExercise(name, session.day, null)); save(); closeSheet(); render(); window.scrollTo(0, document.body.scrollHeight); };
+    const pick = name => { adopt(name); closeSheet(); onPick(name); };
     const draw = () => {
       const t = q.value.trim().toLowerCase();
-      res.innerHTML = names.filter(n => !t || n.toLowerCase().includes(t)).slice(0, 30).map(n => { const c = !data.exercises[n] && Library.catalog.get(n); return '<button data-n="' + esc(n) + '">' + esc(n) + (c ? ' <span class="newx">new' + (c.spine ? ' · ⚠' : '') + '</span>' : '') + '</button>'; }).join('');
+      res.innerHTML = t ? '<div class="list pkl">' + (sorted(names.filter(n => n.toLowerCase().includes(t))).map(row).join('') || '<p class="muted">Nothing found.</p>') + '</div>'
+        : groups.map(x => '<details class="mg"><summary><b>' + esc(x.g) + '</b><span>' + x.list.filter(isOwn).length + ' yours · ' + x.list.filter(n => !isOwn(n)).length + ' new</span></summary><div class="list pkl">' + x.list.map(row).join('') + '</div></details>').join('');
       newbox.style.display = t && !names.some(n => n.toLowerCase() === t) ? 'block' : 'none';
-      res.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => add(b.dataset.n)));
+      res.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => pick(b.dataset.n)));
     };
     bg.querySelector('#addnew').addEventListener('click', () => {
       const name = q.value.trim(), eq = bg.querySelector('#eq').value;
@@ -1319,24 +1366,70 @@
       const load = type === 'Weighted' || type === 'Bodyweight' ? 1 : 0;
       data.exercises[name] = { type, load, equipment: eq, inc: null, settings: '' }; saveData();
       const ne = store.get('newExercises', []); ne.push({ name, type, load, equipment: eq }); store.set('newExercises', ne);
-      add(name);
+      pick(name);
     });
     q.addEventListener('input', draw); draw();
   }
+  function addExerciseSheet() {
+    pickExercise('Add exercise', name => { session.exercises.push(buildExercise(name, session.day, null)); save(); render(); window.scrollTo(0, document.body.scrollHeight); });
+  }
 
   // ---------- Away builder ----------
+  // Your changes to the built list, per day: swap[planned] = another exercise, or null to remove it; add = extra exercises.
+  let awayEd = store.get('awayEdits', {});
+  const awayEdits = () => awayEd[awayPick.day] || (awayEd[awayPick.day] = { swap: {}, add: [] });
+  const saveAwayEdits = () => store.set('awayEdits', awayEd);
+  const isNewEx = n => !data.exercises[n] || !Library.lastDate(data, n);
+  function awayList() {
+    const e = awayEdits(), day = awayPick.day;
+    const base = Library.buildAway(data, day, cfg.gear, cfg.dbMax).map(x => Object.assign(x, { key: x.from || x.name }));
+    const out = base.map(x => {
+      if (!(x.key in e.swap)) return x;
+      const v = e.swap[x.key];
+      if (v === null) return { key: x.key, name: null, from: x.key, removed: true, dbMax: x.dbMax };
+      const r = data.routine.find(y => y.day === day && y.exercise === x.key);
+      if (v === x.key) return { key: x.key, name: v, from: null, row: r, dbMax: x.dbMax };
+      const p = Library.primary(v);
+      return { key: x.key, name: v, from: x.key, isNew: isNewEx(v), muscle: p ? Muscles.NAMES[p] : '', row: r ? Object.assign({}, r, { exercise: v, weight: 0 }) : null, dbMax: x.dbMax };
+    });
+    return out.concat(e.add.map(n => ({ key: n, name: n, from: null, added: true, isNew: isNewEx(n), row: null, dbMax: cfg.dbMax })));
+  }
+  function awayEditSheet(key, added) {
+    const e = awayEdits(), cur = awayList().find(x => x.key === key) || {};
+    if (added) {
+      const bg = sheet('<h3>' + esc(key) + '</h3><p class="muted">Added by you.</p><div class="row"><button class="danger" id="rm">Remove</button></div>');
+      bg.querySelector('#rm').addEventListener('click', () => { e.add = e.add.filter(n => n !== key); saveAwayEdits(); closeSheet(); render(); });
+      return;
+    }
+    const taken = awayList().map(x => x.name).filter(n => n && n !== cur.name);
+    const alts = Library.alternatives(data, key, { allowed: cfg.gear, limit: 6, newLimit: 6 }).filter(x => !taken.includes(x.name) && x.name !== cur.name);
+    const opt = (n, sub, tag) => '<button class="pk" data-n="' + esc(n) + '"><b>' + esc(n) + '</b><span>' + esc(sub) + '</span>' + (tag ? '<span class="newx">' + tag + '</span>' : '') + '</button>';
+    const bg = sheet('<h3>' + esc(key) + '</h3><p class="muted">' + (cur.name ? 'Now: ' + esc(cur.name) : 'Not in this session.') + '</p>' +
+      '<div class="list pkl">' + (cur.name !== key ? opt(key, 'as planned' + (Library.needs(key, data.exercises[key]).every(g => cfg.gear.includes(g)) ? '' : ' · needs other equipment'), '') : '') +
+      alts.map(x => opt(x.name, x.isNew ? (x.needs || []).join(', ').toLowerCase() : x.line, x.isNew ? 'new' + (x.spine ? ' · ⚠' : '') : '')).join('') + '</div>' +
+      '<div class="row"><button id="more">Pick another</button>' + (cur.name ? '<button class="danger" id="rm">Remove</button>' : '') + '</div>');
+    const set = v => { e.swap[key] = v; const auto = Library.buildAway(data, awayPick.day, cfg.gear, cfg.dbMax).find(x => (x.from || x.name) === key); if (auto && v !== null && auto.name === v) delete e.swap[key]; saveAwayEdits(); closeSheet(); render(); };
+    bg.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { adopt(b.dataset.n); set(b.dataset.n); }));
+    const rm = bg.querySelector('#rm'); if (rm) rm.addEventListener('click', () => set(null));
+    bg.querySelector('#more').addEventListener('click', () => pickExercise('Instead of ' + key, n => set(n), { skip: taken, gear: cfg.gear }));
+  }
   function renderAway() {
     const days = routineDays().filter(d => !isBonus(d));
     if (!days.includes(awayPick.day)) awayPick.day = days[0];
-    const list = Library.buildAway(data, awayPick.day, cfg.gear, cfg.dbMax);
+    const list = awayList();
     const kept = list.filter(x => x.name);
     let html = header('Away', 'home', '') + '<main><section><h2 class="sec c7">Away session</h2>' +
       '<div class="sub2">Train</div><div class="chips">' + days.map(d => '<button class="chip' + (d === awayPick.day ? ' on' : '') + '" data-a="aday" data-day="' + esc(d) + '">' + esc(d) + '</button>').join('') + '</div>' +
       '<div class="sub2">Equipment here</div><div class="chips">' + Library.GEAR.map(g => '<button class="chip' + (cfg.gear.includes(g) ? ' on' : '') + '" data-a="agear" data-g="' + esc(g) + '">' + esc(g) + '</button>').join('') + '</div>' +
       (cfg.gear.includes('Dumbbells') ? '<div class="sub2">Dumbbells up to</div>' + miniStepper('dbmax', cfg.dbMax, 'kg', 2.5) : '') + '</section>' +
-      '<section><h2 class="sec c4"><span class="count">' + kept.length + ' exercises</span>Built for you</h2>' +
-      list.map(x => x.name ? '<div class="swap"><b>' + esc(x.name) + '</b><span>' + (x.from ? 'for ' + esc(x.from) + ' · ' + esc(x.muscle || '') : 'as planned') + '</span><span class="tagx' + (x.from ? (x.isNew ? ' newx' : '') : ' same') + '">' + (x.from ? (x.isNew ? 'new' : 'swap') : 'same') + '</span></div>'
-        : '<div class="swap dim"><b>' + esc(x.from) + '</b><span>no stand-in with this equipment</span><span class="tagx">skip</span></div>').join('') + '</section></main>' +
+      '<section><h2 class="sec c4"><span class="count">' + kept.length + ' exercises</span>Built for you</h2><p class="muted" style="margin:-2px 2px 8px">Tap an exercise to swap or remove it.</p>' +
+      list.map(x => {
+        const k = ' data-a="aedit" data-k="' + esc(x.key) + '"' + (x.added ? ' data-added="1"' : '');
+        if (x.added) return '<button class="swap"' + k + '><b>' + esc(x.name) + '</b><span>added by you</span><span class="tagx' + (x.isNew ? ' newx' : '') + '">' + (x.isNew ? 'new' : 'added') + '</span></button>';
+        if (!x.name) return '<button class="swap dim"' + k + '><b>' + esc(x.from) + '</b><span>' + (x.removed ? 'removed by you' : 'no stand-in with this equipment · tap to pick one') + '</span><span class="tagx">' + (x.removed ? 'removed' : 'skip') + '</span></button>';
+        return '<button class="swap"' + k + '><b>' + esc(x.name) + '</b><span>' + (x.from ? 'for ' + esc(x.from) + (x.muscle ? ' · ' + esc(x.muscle) : '') : 'as planned') + '</span><span class="tagx' + (x.from ? (x.isNew ? ' newx' : '') : ' same') + '">' + (x.from ? (x.isNew ? 'new' : 'swap') : 'same') + '</span></button>';
+      }).join('') +
+      '<button class="pillbtn c4" data-a="aadd" style="margin-top:10px"><span class="lbl">Add exercise</span></button></section></main>' +
       '<div class="foot"><button class="pillbtn c5 big" data-a="awayengage"' + (kept.length ? '' : ' disabled') + '><span class="lbl">Engage</span><span class="meta">Logged as away · progression paused</span></button></div>';
     $app.innerHTML = html;
     const inp = document.getElementById('dbmax');
@@ -1506,10 +1599,12 @@
     }
     else if (a === 'away') { awayPick.day = nextUp() || awayPick.day; view = 'away'; render(); window.scrollTo(0, 0); }
     else if (a === 'aday') { awayPick.day = b.dataset.day; render(); }
+    else if (a === 'aedit') awayEditSheet(b.dataset.k, !!b.dataset.added);
+    else if (a === 'aadd') pickExercise('Add to ' + awayPick.day, name => { const e = awayEdits(); if (!e.add.includes(name)) e.add.push(name); saveAwayEdits(); render(); }, { skip: awayList().map(x => x.name).filter(Boolean), gear: cfg.gear });
     else if (a === 'agear') { const g = b.dataset.g; cfg.gear = cfg.gear.includes(g) ? cfg.gear.filter(x => x !== g) : cfg.gear.concat(g); store.set('cfg', cfg); render(); }
     else if (a === 'awayengage') {
       if (session) { toast('Finish ' + session.day + ' first'); return; }
-      const al = Library.buildAway(data, awayPick.day, cfg.gear, cfg.dbMax); al.forEach(x => adopt(x.name));
+      const al = awayList().filter(x => x.name); al.forEach(x => adopt(x.name));
       engage(awayPick.day, { away: true, list: al, dbMax: cfg.gear.includes('Dumbbells') ? cfg.dbMax : null });
     }
     else if (a === 'swim') swimSheet();
