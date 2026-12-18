@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.9';
+  const VERSION = '2.10';
   const $app = document.getElementById('app');
   const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
@@ -233,9 +233,10 @@
   }
 
   // ---------- Header, pills, rail ----------
-  function header(title, back, right) {
-    return '<header>' + (back ? '<button class="elbow eb" data-a="' + back + '" aria-label="Back"><span>‹</span></button>' : '<div class="elbow"></div>') + '<div class="topbar">' +
-      '<h1>' + esc(title) + '</h1>' + (right || '') + '</div></header>';
+  // sub: a line under the title that stays with it when the page scrolls.
+  function header(title, back, right, sub) {
+    return '<header' + (sub ? ' class="hs"' : '') + '>' + (back ? '<button class="elbow eb" data-a="' + back + '" aria-label="Back"><span>‹</span></button>' : '<div class="elbow"></div>') + '<div class="topbar">' +
+      '<h1>' + esc(title) + '</h1>' + (right || '') + '</div>' + (sub ? '<p class="greet hsub">' + sub + '</p>' : '') + '</header>';
   }
   function syncPill() {
     const waiting = Object.keys(queue).length + Object.keys(bqueue).length;
@@ -248,7 +249,7 @@
   }
   function updatePill() {
     const p = document.getElementById('syncpill'); if (p) p.outerHTML = syncPill();
-    const st = syncState(), d = document.getElementById('syncdot'); if (d) d.className = 'sdot ' + st.c;
+    const st = syncState(), d = document.getElementById('syncdot'); if (d) d.className = 'cap sync ' + st.c;
     const r = document.getElementById('syncrow'); if (r) r.textContent = st.t + (data && data.fetchedAt ? ' · plan ' + new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
     const g = document.getElementById('greetsys'); if (g) g.textContent = st.line;
   }
@@ -272,8 +273,8 @@
   }
   function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 864e5 + 1) / 7); }
   // An LCARS bracket frame: elbow top and bottom, a rail with a readout, and the content inside.
-  function frame(cls, title, code, num, body, extraRail) {
-    return '<section><div class="lf ' + cls + '"><div class="lf-el top"></div><div class="lf-bar top"><span class="ln"></span><span class="ln k2"></span><span class="ln k4"></span><span class="cap"></span><span class="ttl">' + title + '</span></div>' +
+  function frame(cls, title, code, num, body, extraRail, cap) {
+    return '<section><div class="lf ' + cls + '"><div class="lf-el top"></div><div class="lf-bar top"><span class="ln"></span><span class="ln k2"></span><span class="ln k4"></span>' + (cap || '<span class="cap"></span>') + '<span class="ttl">' + title + '</span></div>' +
       '<div class="lf-rail">' + (extraRail || '') + '<span>' + code + '</span><b>' + num + '</b></div><div class="lf-body">' + body + '</div>' +
       '<div class="lf-el bot"></div><div class="lf-bar bot"><span class="ln"></span><span class="cap"></span></div></div></section>';
   }
@@ -332,8 +333,7 @@
     const n = st.cur.n, fullNow = MAIN.every(d => st.cur.main.has(d));
     const wk = weekLists(ws), fullNow2 = isFullWeek(ws, wk.list), sy = syncState();
     const surname = ((data.settings && data.settings.name) || '').trim().split(/\s+/).pop();
-    let html = header('Welcome aboard', '', '') + '<main>';
-    html += '<p class="greet"><b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b> · week ' + isoWeek(new Date()) + ' · <span id="greetsys">' + esc(sy.line) + '</span></p>';
+    let html = header('Welcome aboard', '', '', '<b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b> · week ' + isoWeek(new Date()) + ' · <span id="greetsys">' + esc(sy.line) + '</span>') + '<main>';
     if (lastError && navigator.onLine) html += '<p class="alert">' + esc(lastError) + '</p>';
     if (!session) html += debriefCard();
     // Status report
@@ -353,7 +353,7 @@
       (last ? '<div class="srow"><span class="k">Last mission</span><span class="t1"><span style="color:' + dayColour(last.day) + '">' + esc(last.day || 'No day') + '</span> · ' + lastWhen + '</span></div>' : '') +
       stepsRow +
       '<div class="srow two"><div><span class="k">Week streak</span><span class="n" style="color:var(--c1)">' + st.streak + '</span></div><div><span class="k">Full weeks</span><span class="n" style="color:var(--c4)">' + st.fullWeeks + '</span></div></div>',
-      '<i class="sdot ' + sy.c + '" id="syncdot"></i>');
+      '', '<button class="cap sync ' + sy.c + '" id="syncdot" data-a="syncnow" aria-label="Sync now"></button>');
     // Missions
     const main = days.filter(d => !isShort(d) && !isBonus(d)), bonus = days.filter(isBonus), short = days.filter(isShort);
     const ab = d => d.split(' ').map(w => w[0]).join('').toUpperCase();
@@ -470,37 +470,44 @@
   function renderBio() {
     const list = bodyList(), L = {};
     ['kg', 'muscle', 'torso', 'rarm', 'larm', 'rleg', 'lleg', 'fatpct', 'fatkg', 'visceral', 'essential', 'reserve', 'excess'].forEach(k => { L[k] = latest(k); });
-    const ch = x => (x && x.has30 ? '<span>' + sign(x.d) + ' in 30 days</span>' : '<span>no earlier scan</span>');
     const bal = (a, b) => (L[a] && L[b] ? Math.round(Math.min(L[a].v, L[b].v) / Math.max(L[a].v, L[b].v) * 1000) / 10 + '%' : '–');
-    const lastScan = list.slice(-1)[0];
-    let html = header('Biometrics', 'home', '') + '<main><p class="logcode">Systems log ' + (lastScan ? logCode(lastScan.date).slice(4) + ' · ' + list.length + (list.length === 1 ? ' entry' : ' entries') : '· no entries') + '</p>' +
-      '<div class="pair"><button class="pillbtn c2" data-a="logweight"><span class="lbl">Log weight</span></button><button class="pillbtn c1" data-a="logscan"><span class="lbl">Log scan</span></button></div>';
-    const al = balanceAlerts();
-    html += '<section><h2 class="sec c2">' + (L.kg ? '<span class="count">' + fmtDate(L.kg.date) + '</span>' : '') + 'Hull mass</h2>' + (L.kg ? '<div class="stats"><div class="stat c2"><b>' + L.kg.v.toFixed(1) + '</b><span>kg weight</span></div><div class="stat c7"><b>' + (L.kg.has30 ? (L.kg.d > 0 ? '▲ ' : L.kg.d < 0 ? '▼ ' : '') + Math.abs(L.kg.d).toFixed(1) : '–') + '</b><span>kg in 30 days</span></div></div>' : '<p class="muted">No weight logged yet.</p>') + '</section>';
-    html += '<section><h2 class="sec c3">' + (L.muscle ? '<span class="count">' + fmtDate(L.muscle.date) + '</span>' : '') + 'Structural mass</h2>' +
-      (L.muscle ? '<div class="stats"><div class="stat c2"><b>' + L.muscle.v.toFixed(1) + '</b><span>kg muscle</span></div><div class="stat c7"><b>' + (L.muscle.has30 ? (L.muscle.d >= 0 ? '▲ ' : '▼ ') + Math.abs(L.muscle.d).toFixed(1) : '–') + '</b><span>kg in 30 days</span></div></div>' : '<p class="muted">No muscle readings yet.</p>') +
-      '<div class="hullbox" style="margin-top:8px;padding:10px">' + bodyFigure(L, al) + '<p class="muted" style="text-align:center;margin:4px 0 0">Left–right balance: arms ' + bal('rarm', 'larm') + ' · legs ' + bal('rleg', 'lleg') + '</p>' +
-      al.map(a => '<p class="balert ' + a.level + '">Balance alert · ' + a.weak + ' ' + a.part + ' ' + a.pct + '% below ' + (a.weak === 'left' ? 'right' : 'left') + ' · 2 scans</p>').join('') + '</div></section>';
-    html += '<section><h2 class="sec c5">' + (L.fatkg || L.fatpct ? '<span class="count">' + fmtDate((L.fatkg || L.fatpct).date) + '</span>' : '') + 'Fuel reserves</h2><div class="tri3">' +
-      '<div class="stat c1"><b>' + (L.fatpct ? L.fatpct.v.toFixed(1) : '–') + '</b><span>% body fat</span></div><div class="stat c6"><b>' + (L.fatkg ? L.fatkg.v.toFixed(1) : '–') + '</b><span>kg fat</span></div>' +
-      '<div class="stat c4"><b>' + (L.visceral ? L.visceral.v.toFixed(1) : '–') + '</b><span>kg visceral</span></div></div>' +
-      '<div class="chg"><span>Body fat ' + ch(L.fatpct).replace(/<\/?span>/g, '') + '</span><span>Visceral ' + ch(L.visceral).replace(/<\/?span>/g, '') + '</span></div>';
+    const lastScan = list.slice(-1)[0], al = balanceAlerts();
+    const d30 = (x, u, good) => x && x.has30 ? '<span style="color:' + (x.d === 0 ? 'var(--muted)' : (x.d > 0) === good ? 'var(--c7)' : 'var(--c1)') + '">' + (x.d > 0 ? '▲ ' : x.d < 0 ? '▼ ' : '= ') + Math.abs(x.d).toFixed(1) + u + '</span>' : '<span style="color:var(--muted)">no scan 30 days back</span>';
+    const rowv = (k, v, c, sub) => '<div class="srow"><span class="k">' + k + '</span><span class="t1"><span class="big1" style="color:' + c + '">' + v + '</span><br>' + sub + '</span></div>';
+    let html = header('Biometrics', 'home', '', '<b>Systems log</b> · ' + (lastScan ? 'last entry ' + fmtDate(lastScan.date) + ' · ' + list.length + (list.length === 1 ? ' entry' : ' entries') : 'no entries yet')) + '<main>';
+    // Hull status: the headline readouts, with the two log buttons
+    html += frame('fr', 'Hull status', 'HS', ('0' + list.length).slice(-2).slice(-2),
+      (L.kg ? rowv('Weight', L.kg.v.toFixed(1) + ' kg', 'var(--c2)', d30(L.kg, ' kg in 30 days', false)) : '<p class="muted">No weight logged yet.</p>') +
+      (L.muscle ? rowv('Muscle', L.muscle.v.toFixed(1) + ' kg', 'var(--c3)', d30(L.muscle, ' kg in 30 days', true)) : '') +
+      (L.fatpct ? rowv('Body fat', L.fatpct.v.toFixed(1) + '%', 'var(--c1)', d30(L.fatpct, ' pts in 30 days', false)) : '') +
+      (al.length ? al.map(a => '<div class="srow low"><span class="k">Balance alert</span><span class="t1"><span>' + a.weak + ' ' + a.part + ' ' + a.pct + '% low</span></span></div>').join('') : '') +
+      '<div class="qlog"><button class="c2" data-a="logweight"><small>Log</small><b>Weight</b></button><button class="c1" data-a="logscan"><small>Log</small><b>Scan</b></button></div>',
+      '');
+    // Structural mass: the figure and left-right balance
+    html += frame('fm', 'Structural mass', 'SM', L.muscle ? Math.round(L.muscle.v) : '–',
+      bodyFigure(L, al) + '<div class="srow"><span class="k">Left–right balance</span><span class="t1">Arms ' + bal('rarm', 'larm') + '<br>Legs ' + bal('rleg', 'lleg') + '</span></div>' +
+      '');
+    // Fuel reserves
+    let fuel = '<div class="srow"><span class="k">Fat</span><span class="t1">' + (L.fatkg ? L.fatkg.v.toFixed(1) + ' kg' : '–') + '<br>' + d30(L.fatkg, ' kg in 30 days', false) + '</span></div>' +
+      '<div class="srow"><span class="k">Visceral</span><span class="t1">' + (L.visceral ? L.visceral.v.toFixed(1) + ' kg' : '–') + '<br>' + d30(L.visceral, ' kg in 30 days', false) + '</span></div>';
     const e = L.essential, r = L.reserve, x = L.excess;
     if (e || r || x) {
       const tot = (e ? e.v : 0) + (r ? r.v : 0) + (x ? x.v : 0) || 1;
       const seg = (o, c) => (o ? '<i style="width:' + (o.v / tot * 100) + '%;background:' + c + '">' + o.v.toFixed(1) + '</i>' : '');
-      html += '<div class="panel" style="margin-top:8px"><div class="gk"><span>Fat breakdown</span><span>' + tot.toFixed(1) + ' kg</span></div><div class="comp">' + seg(e, 'var(--c7)') + seg(r, 'var(--c1)') + seg(x, 'var(--c5)') + '</div>' +
-        '<div class="lg"><span><i style="background:var(--c7)"></i>Essential</span><span><i style="background:var(--c1)"></i>Reserve</span><span><i style="background:var(--c5)"></i>Excess</span></div></div>';
+      fuel += '<div class="gk" style="margin-top:8px"><span>Fat breakdown</span><span>' + tot.toFixed(1) + ' kg</span></div><div class="comp">' + seg(e, 'var(--c7)') + seg(r, 'var(--c1)') + seg(x, 'var(--c5)') + '</div>' +
+        '<div class="lg"><span><i style="background:var(--c7)"></i>Essential</span><span><i style="background:var(--c1)"></i>Reserve</span><span><i style="background:var(--c5)"></i>Excess</span></div>';
     }
-    html += '</section><section><h2 class="sec c2">Trends</h2><div class="panel">' + metricChart() + '</div></section>';
-    html += '<section><h2 class="sec c4">Scans</h2>' + (list.slice().reverse().slice(0, 30).map(w => '<div class="wrow"><span>' + fmtDate(w.date) + '</span><b>' + [w.kg != null ? Number(w.kg).toFixed(1) + ' kg' : '', w.muscle != null ? 'muscle ' + Number(w.muscle).toFixed(1) : '', w.fatpct != null ? Number(w.fatpct).toFixed(1) + '% fat' : ''].filter(Boolean).join(' · ') +
-      '</b><button class="x" data-a="delscan" data-id="' + esc(w.id) + '">×</button></div>').join('') || '<p class="muted">No scans yet.</p>') + '</section></main>' +
-      '';
+    html += frame('ff', 'Fuel reserves', 'FR', L.fatpct ? Math.round(L.fatpct.v) + '%' : '–', fuel);
+    // Sensor log: trends and the scan list
+    html += frame('fs', 'Sensor log', 'SL', ('0' + list.length).slice(-2), metricChart() +
+      '<div class="sysl scans">' + (list.slice().reverse().slice(0, 30).map(w => '<div class="wrow"><span>' + fmtDate(w.date) + '</span><b>' + [w.kg != null ? Number(w.kg).toFixed(1) + ' kg' : '', w.muscle != null ? 'muscle ' + Number(w.muscle).toFixed(1) : '', w.fatpct != null ? Number(w.fatpct).toFixed(1) + '% fat' : ''].filter(Boolean).join(' · ') +
+      '</b><button class="x" data-a="delscan" data-id="' + esc(w.id) + '">×</button></div>').join('') || '<p class="muted">No scans yet.</p>') + '</div>');
+    html += '</main>';
     $app.innerHTML = html;
   }
 
   // ---------- Cardio progress ----------
-  let cardioTab = 'Swim';
+  let cardioTab = (store.get('cardioOpen', null) && store.get('cardioOpen', null) !== 'Steps') ? store.get('cardioOpen', null) : 'Swim';
   const isSwim = c => /^Swim/.test(c.exercise), isWalk = c => /walking/i.test(c.exercise);
   function cardioRows() {
     const del = new Set(Object.values(queue).filter(q => q.deleted).map(q => q.id));
@@ -591,7 +598,56 @@
       }
       body += recentList(all.slice(0, 12), s => (walkDist(s) / 1000).toFixed(1) + ' km · ' + Math.round(walkDur(s) / 60) + ' min · incline ' + s.rows[0].inc + ' · ' + Math.round(climb(s)) + ' m climb');
     }
-    $app.innerHTML = header('Cardio', 'home', '') + '<main>' + cardioHome() + stepsSection() + '<h2 class="sec c4">Log</h2><div class="chips">' + ['Swim', 'Walk', 'Run'].map(t => '<button class="chip' + (t === cardioTab ? ' on' : '') + '" data-a="ctab" data-t="' + t + '">' + t + '</button>').join('') + '</div>' + body + '</main>';
+    $app.innerHTML = header('Cardio', 'home', '') + '<main>' + cardioFrames(body) + '</main>';
+  }
+  // Cardio: a status frame with the log buttons, then the sensor array: one row per activity, tap to open its detail.
+  let cardioOpen = store.get('cardioOpen', null);
+  function stepsReadout() {
+    if (!(data.steps || []).length) return '';
+    const yd = new Date(); yd.setDate(yd.getDate() - 1);
+    const td = stepsDay(today()), s7 = new Date(); s7.setDate(s7.getDate() - 7);
+    const wk7 = stepsDays(s7, today(yd)).filter(d => d.has), al = stepsAlert();
+    const hrs = (data.steps || []).filter(x => x.date === today()).map(x => Number(x.hour));
+    const at = hrs.length ? ' at ' + ('0' + Math.max(...hrs)).slice(-2) + ':00' : '';
+    return '<div class="srow' + (al && al.low ? ' low' : '') + '"><span class="k">Steps</span><span class="t1"><span style="color:var(--c2)">' + fmtN(td.total) + '</span> today' + at + '<br><span style="color:var(--muted)">' + (wk7.length ? fmtN(avgOf(wk7)) + ' a day, 7 days' : 'average from tomorrow') + (al && al.low ? ' · low' : '') + '</span></span></div>';
+  }
+  const subh = h => h.replace(/<h2 class="sec[^"]*"[^>]*>(?:<span class="count">[^<]*<\/span>)?([^<]*)(?:<i>[^<]*<\/i>)?<\/h2>/g, '<div class="subh">$1</div>').replace(/<section>|<\/section>/g, '');
+  function spark(vals, col) {
+    const m = Math.max(1, ...vals);
+    return '<span class="spark">' + vals.map(v => '<i style="height:' + Math.max(8, v / m * 100) + '%;background:' + col + '"></i>').join('') + '</span>';
+  }
+  function cardioFrames(detail) {
+    const ws = weekStart(), mk = monthKey(today());
+    const swims = cardioSessions(isSwim), walks = cardioSessions(isWalk), runs = cardioSessions(isRun);
+    const swW = swims.filter(x => x.date >= ws).length, kmW = walks.concat(runs).filter(x => x.date >= ws).reduce((a, x) => a + walkDist(x), 0) / 1000;
+    let h = frame('fr', 'Cardio status', 'WK', String(isoWeek(new Date())),
+      '<div class="srow"><span class="k">This week</span><span class="t1"><span style="color:var(--c3)">' + swW + (swW === 1 ? ' swim' : ' swims') + '</span> · <span style="color:var(--c2)">' + kmW.toFixed(1) + ' km</span> on foot</span></div>' +
+      stepsReadout() +
+      '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>');
+    // Sensor array rows
+    const s7 = new Date(); s7.setDate(s7.getDate() - 7); const yd = new Date(); yd.setDate(yd.getDate() - 1);
+    const sdays = (data.steps || []).length ? stepsDays(s7, today(yd)) : [];
+    const sm = swims.filter(x => monthKey(x.date) === mk), wm = walks.filter(x => monthKey(x.date) === mk);
+    const wkm = wm.reduce((a, x) => a + walkDist(x), 0) / 1000, wdur = wm.reduce((a, x) => a + walkDur(x), 0);
+    const lr = runs[0];
+    const rows = [
+      { t: 'Steps', col: 'var(--c2)', v: sdays.some(d => d.has) ? fmtN(avgOf(sdays.filter(d => d.has))) : '–', sub: 'a day · 7 days', sp: sdays.map(d => d.total) },
+      { t: 'Swim', col: 'var(--c3)', v: String(sm.reduce((a, x) => a + laps(x), 0)), sub: 'laps this month', sp: swims.slice(0, 10).reverse().map(laps) },
+      { t: 'Walk', col: 'var(--c6)', v: wkm.toFixed(1) + ' km', sub: 'this month' + (wdur ? ' · ' + (wkm * 1000 / wdur * 3.6).toFixed(1) + ' km/h' : ''), sp: walks.slice(0, 10).reverse().map(walkDist) },
+      { t: 'Run', col: 'var(--c5)', v: lr ? (walkDist(lr) / 1000).toFixed(1) + ' km' : '–', sub: lr ? 'last run ' + fmtDate(lr.date) : 'no runs yet', sp: runs.slice(0, 10).reverse().map(walkDist) }];
+    let sa = '';
+    rows.forEach(r => {
+      const open = cardioOpen === r.t;
+      sa += '<button class="sa' + (open ? ' open' : '') + '" data-a="sarow" data-t="' + r.t + '"><i class="blk" style="background:' + r.col + '"></i><b style="color:' + r.col + '">' + r.t + '</b><span class="hv">' + r.v + '</span><span class="sub">' + r.sub + '</span>' + (r.sp.length ? spark(r.sp, r.col) : '<span></span>') + '</button>';
+      if (open) {
+        let d = '';
+        if (r.t === 'Steps') { const keep = stepsOpen; stepsOpen = true; d = stepsSection().replace(/<h2[\s\S]*?<\/h2>/, '').replace(/<p class="lowline">[\s\S]*?<\/p>/, ''); stepsOpen = keep; }
+        else d = detail;
+        sa += '<div class="sa-det">' + subh(d) + '</div>';
+      }
+    });
+    h += frame('fs', 'Sensor array', 'SA', '04', sa);
+    return h;
   }
   function recentList(list, line) {
     if (!list.length) return '<section><h2 class="sec c4">Recent</h2><p class="muted">Nothing logged yet.</p></section>';
@@ -642,16 +698,23 @@
   function renderMissions() {
     const list = missionList(), weeks = [];
     list.forEach(m => { const k = weekStart(m.date); let w = weeks.find(x => x.k === k); if (!w) weeks.push(w = { k, items: [] }); w.items.push(m); });
-    let html = header('Mission log', 'home', '') + '<main><p class="logcode">Recent missions · last 8 weeks</p>' + yearSection();
-    if (!weeks.length) html += '<p class="muted">No missions in the last 8 weeks. Tap Setup, then Reload plan, if you expected some.</p>';
+    const mk = monthKey(today()), inMonth = workouts().filter(s => monthKey(s.date) === mk).length;
+    const dom = new Date().getDate(), from = new Date(); from.setDate(from.getDate() - 365);
+    const total = workouts().filter(s => s.date >= today(from)).length;
+    let html = header('Mission log', 'home', '', '<b>Recent missions</b> · last 8 weeks') + '<main>';
+    html += frame('fr', 'Mission status', 'MS', String(total), yearSection() +
+      '<div class="srow"><span class="k">This month</span><span class="t1">' + inMonth + (inMonth === 1 ? ' mission' : ' missions') + ' · ' + (inMonth / Math.max(1, dom) * 7).toFixed(1) + ' a week</span></div>');
+    let lg = '';
+    if (!weeks.length) lg += '<p class="muted">No missions in the last 8 weeks. Tap Setup, then Reload plan, if you expected some.</p>';
     weeks.forEach(w => {
-      html += '<div class="wk2"><span>Week of ' + fmtDate(w.k) + '</span><span>' + w.items.length + (w.items.length === 1 ? ' mission' : ' missions') + '</span></div>';
+      lg += '<div class="wk2"><span>Week of ' + fmtDate(w.k) + '</span><span>' + w.items.length + (w.items.length === 1 ? ' mission' : ' missions') + '</span></div>';
       w.items.forEach(m => {
         const st = missionStats(m), d = parseD(m.date), col = dayColour(m.day);
-        html += '<button class="wo" data-a="mission" data-k="' + esc(m.date + '|' + m.time + '|' + m.day) + '"><span class="dt"><small>' + d.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase() + '</small><b>' + d.getDate() + '</b></span>' +
+        lg += '<button class="wo" data-a="mission" data-k="' + esc(m.date + '|' + m.time + '|' + m.day) + '"><span class="dt"><small>' + d.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase() + '</small><b>' + d.getDate() + '</b></span>' +
           '<i class="bar" style="background:' + col + '"></i><span class="tx"><b style="color:' + (m.day ? col : 'var(--muted)') + '">' + esc(m.day || 'No day') + (m.away ? ' · away' : '') + '</b><span>' + st.sets + (st.sets === 1 ? ' set' : ' sets') + (st.vol ? ' · ' + fmtN(st.vol) + ' kg' : '') + (st.mins ? ' · ' + st.mins + ' min' : '') + '</span></span><span class="ch">›</span></button>';
       });
     });
+    html += frame('fs', 'Mission log', 'ML', ('0' + weeks.length).slice(-2), lg);
     $app.innerHTML = html + '</main>';
   }
   // A mission report rebuilt from the logged sets, compared with the mission before it on the same day.
@@ -976,7 +1039,7 @@
   function yearSection() {
     const from = new Date(); from.setDate(from.getDate() - 365);
     const total = workouts().filter(s => s.date >= today(from)).length;
-    let h = '<button class="fold2' + (yearOpen ? ' open' : '') + '" data-a="year"><b>' + total + ' missions</b><span>last 12 months</span><i>' + (yearOpen ? '▾' : '▸') + '</i></button>';
+    let h = '<button class="srow yr" data-a="year"><span class="k">Last 12 months ' + (yearOpen ? '▾' : '▸') + '</span><span class="t1"><span class="big1" style="color:var(--c1)">' + total + '</span> missions</span></button>';
     if (!yearOpen) return h;
     const wm = weeksMap(), weeks = [];
     const d = parseD(weekStart());
@@ -1350,8 +1413,8 @@
     let sy = 0, dy = 0, on = false, el = null;
     const PULL = 110;
     const bar = () => el || (el = Object.assign(document.createElement('div'), { className: 'ptr', innerHTML: '<i></i><span></span>' }), document.body.appendChild(el), el);
-    const hide = () => { if (el) { el.classList.remove('busy'); el.style.height = '0px'; } $app.style.transition = 'transform .2s ease-out'; $app.style.transform = ''; };
-    const push = (h, anim) => { $app.style.transition = anim ? 'transform .2s ease-out' : 'none'; $app.style.transform = h ? 'translateY(' + h + 'px)' : ''; };
+    const hide = () => { if (el) { el.classList.remove('busy'); el.style.height = '0px'; } push(0, true); };
+    const push = (h, anim) => { [$app, document.querySelector('.rail')].forEach(x => { if (!x) return; x.style.transition = anim ? 'transform .2s ease-out' : 'none'; x.style.transform = h ? 'translateY(' + h + 'px)' : ''; }); };
     document.addEventListener('touchstart', e => {
       on = !session && !document.getElementById('sheet') && window.scrollY <= 0;
       sy = e.touches[0].clientY; dy = 0;
@@ -1377,10 +1440,10 @@
   })();
 
   // ---------- Swipe the rail to go back ----------
-  // Start a swipe on the coloured rail on the left and drag right; let go past a third of the screen to go back.
+  // Start a swipe at the left edge of the screen and drag right; let go past a third of the screen to go back.
   (function () {
     let sx = 0, sy = 0, dx = 0, active = false, decided = false;
-    const railEdge = () => { const r = document.querySelector('.rail'); return r ? r.getBoundingClientRect().right + 10 : 60; };
+    const railEdge = () => 34;
     document.addEventListener('touchstart', e => {
       const t = e.touches[0];
       active = !!document.querySelector('header .eb') && !document.getElementById('sheet') && t.clientX <= railEdge() && t.clientY > 70;
@@ -1779,6 +1842,7 @@
     else if (a === 'bio') { view = 'bio'; render(); window.scrollTo(0, 0); }
     else if (a === 'cardio') { view = 'cardio'; render(); window.scrollTo(0, 0); }
     else if (a === 'ctab') { cardioTab = b.dataset.t; render(); }
+    else if (a === 'sarow') { cardioOpen = cardioOpen === b.dataset.t ? null : b.dataset.t; if (cardioOpen && cardioOpen !== 'Steps') cardioTab = cardioOpen; store.set('cardioOpen', cardioOpen); render(); }
     else if (a === 'delcardio') confirmSheet('Delete this ' + cardioTab.toLowerCase() + '?', () => deleteCardio(b.dataset.key), 'Delete');
     else if (a === 'delworkout') confirmSheet('Delete this mission? Every set is removed from the sheet.', deleteWorkout, 'Delete');
     else if (a === 'exhist') openHistory(b.dataset.n);

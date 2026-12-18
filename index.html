@@ -409,10 +409,49 @@ html,body,button,input{touch-action:manipulation}
 .sysl button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);text-align:left}
 .sysl button:last-child{border-bottom:0}.sysl .blk{width:10px;height:22px;border-radius:3px;flex:none}
 .sysl b{flex:1;font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:var(--text);white-space:nowrap}.sysl span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:right}
+
+.lf.ff{--fc:var(--c5)}
+.srow .big1{font-size:22px;font-weight:700;letter-spacing:.02em}
+.lf .hullfig,.lf svg.body{display:block;margin:0 auto}
+.lf .scans .wrow{margin:0;gap:10px}.lf .scans .wrow b{font-size:13px;letter-spacing:.04em;white-space:normal;line-height:1.25}.lf .scans .wrow span{font-size:12px;white-space:nowrap}
+
+header.hs{flex-wrap:wrap;height:auto;background:transparent}
+header.hs .elbow{height:70px}header.hs .topbar{height:70px;background:#000}
+header .hsub{flex-basis:100%;margin:0 0 0 calc(var(--rail) + 18px);padding:4px 10px 8px 0;background:#000}
+
+/* v2.10 thin segmented frame (replaces the rail) */
+:root{--rail:6px}
+.rail.tf{position:fixed;inset:0;width:auto;top:0;left:0;display:block;z-index:8;pointer-events:none;gap:0}
+.tf>div{position:absolute}
+.tf .cn{left:8px;top:calc(env(safe-area-inset-top) + 8px);width:46px;height:46px;border-top:9px solid var(--frame);border-left:5px solid var(--frame);border-top-left-radius:34px}
+.tf .tp{left:58px;right:0;top:calc(env(safe-area-inset-top) + 8px);height:9px;display:flex;gap:4px}
+.tf .lt{left:8px;top:calc(env(safe-area-inset-top) + 58px);bottom:0;width:5px;display:flex;flex-direction:column;gap:4px}
+.tf i{display:block;padding:0;font-size:0;border-radius:0}
+body.redalert .tf i{background:var(--c5)!important;animation:ra 1s steps(2,start) infinite}body.redalert .tf .cn{animation:ra 1s steps(2,start) infinite}
+.elbow{width:16px!important;background:none!important;position:relative;overflow:visible}
+.topbar::before,.topbar::after{display:none!important}
+.topbar{padding-left:14px}header:has(.eb) .topbar{padding-left:34px}
+.eb{padding:0!important}
+.eb span{position:absolute;left:18px;top:calc(env(safe-area-inset-top) + 26px);font-size:40px;font-weight:700;transform:none!important;color:var(--frame);z-index:7;line-height:1}
+.eb::after{content:'';position:absolute;left:0;top:0;width:64px;height:70px}
+header.hs .elbow{height:70px}
+.lf-bar .cap.sync{cursor:pointer;pointer-events:auto}
+.lf-bar .cap.ok{background:var(--c7)}.lf-bar .cap.warn,.lf-bar .cap.busy{background:var(--c1)}.lf-bar .cap.busy{animation:blink .8s infinite}.lf-bar .cap.bad{background:var(--c5);animation:blink 1s infinite}
+
+.subh{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--c3);margin:12px 0 6px}
+.lf-body .panel{background:none;padding:0}.lf-body .tri3 .stat{padding:8px 10px}.lf-body .tri3 .stat b{font-size:22px}.lf-body .tri3 .stat span{font-size:10px;line-height:1.1}
+.sa{display:grid!important;width:100%;grid-template-columns:10px 1fr auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);text-align:left}
+.sa .blk{width:10px;height:100%;min-height:44px;border-radius:3px;grid-row:1/3}
+.sa b{font-size:15px;letter-spacing:.1em;text-transform:uppercase}.sa .hv{font-size:20px;font-weight:700;text-align:right}
+.sa .sub{font-size:11px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+.sa .spark{display:flex;align-items:flex-end;gap:2px;height:22px;justify-content:flex-end}.sa .spark i{width:5px;border-radius:1px;display:block}
+.sa.open{border-bottom:0}.sa-det{padding:0 0 10px 20px;border-bottom:1px solid var(--line)}.sa-det .rec{margin:0}
+
+.srow.yr{width:100%;text-align:left}.lf-body .yearp{margin:4px 0 6px}.lf-body .wk2{margin:10px 0 4px}.lf-body .wk2:first-child{margin-top:0}.lf-body .wo{margin:0 0 6px}
 </style>
 </head>
 <body>
-<div class="rail"><i>04</i><i>27</i><i></i><i>112</i><i>3</i></div>
+<div class="rail tf" aria-hidden="true"><div class="cn"></div><div class="tp"><i style="flex:3;background:var(--frame)"></i><i style="flex:1;background:var(--c2)"></i><i style="flex:0.35;background:var(--c4)"></i><i style="flex:2.2;background:var(--frame)"></i><i style="flex:0.6;background:var(--c6)"></i><i style="flex:1.4;background:var(--frame)"></i></div><div class="lt"><i style="flex:2.5;background:var(--frame)"></i><i style="flex:0.5;background:var(--c2)"></i><i style="flex:3;background:var(--frame)"></i><i style="flex:0.35;background:var(--c4)"></i><i style="flex:2;background:var(--frame)"></i><i style="flex:0.8;background:var(--c6)"></i><i style="flex:3;background:var(--frame)"></i></div></div>
 <div id="app"></div>
 <script src="sound.js"></script>
 <script src="muscles.js"></script>
