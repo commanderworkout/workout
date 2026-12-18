@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.7';
+  const VERSION = '2.8';
   const $app = document.getElementById('app');
   const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
@@ -460,7 +460,9 @@
     const fast = walks.filter(s => !tooFast(s) && walkDur(s) >= 600 && walkDist(s) > 0).sort((a, b) => walkDist(b) / walkDur(b) - walkDist(a) / walkDur(a))[0];
     const rec = (t, v, sub) => '<div class="best"><b>' + t + '</b><span>' + v + '</span><small>' + sub + '</small></div>';
     const longRun = runs.slice().sort((a, b) => walkDist(b) - walkDist(a))[0];
-    if (longest || most || fast || longRun) h += '<section><h2 class="sec c1">Records</h2>' +
+    const nrec = [longest, most && climb(most) > 0, longRun, fast].filter(Boolean).length;
+    if (nrec && !recOpen) h += '<section><h2 class="sec c1 secf" data-a="recfold"><span class="count">' + nrec + ' record' + (nrec > 1 ? 's' : '') + '</span>Records<i>▸</i></h2></section>';
+    else if (nrec) h += '<section><h2 class="sec c1 secf" data-a="recfold"><span class="count">' + nrec + ' record' + (nrec > 1 ? 's' : '') + '</span>Records<i>▾</i></h2>' +
       (longest ? rec('Longest swim', laps(longest) + ' laps', fmtDate(longest.date) + ' · ' + longest.rows.map(r => r.exercise.replace('Swim: ', '').toLowerCase() + ' ' + r.reps).join(', ')) : '') +
       (most && climb(most) > 0 ? rec('Most climb in one walk', Math.round(climb(most)) + ' m', fmtDate(most.date) + ' · ' + (walkDist(most) / 1000).toFixed(1) + ' km at ' + most.rows[0].inc + '%') : '') +
       (longRun ? rec('Longest run', (walkDist(longRun) / 1000).toFixed(1) + ' km', fmtDate(longRun.date) + ' · ' + Math.round(walkDur(longRun) / 60) + ' min') : '') +
@@ -718,21 +720,48 @@
     let h = '<h3>' + esc(name) + '</h3><p>Fix a set. Saved to the sheet by its Set ID.</p>';
     sets.forEach((x, i) => {
       h += '<div class="grp">Set ' + (i + 1) + (x.wu ? ' · warm-up' : '') + '</div><div class="fl">' +
-        '<span class="fk">Reps</span>' + miniStepper('er' + i, x.r, 'reps', 1) +
+        (kind === 'timed' ? '<span class="fk">Time</span>' + miniStepper('ed' + i, x.d || 0, 's', 5) : '<span class="fk">Reps</span>' + miniStepper('er' + i, x.r, 'reps', 1)) +
         (kind === 'weighted' ? '<span class="fk">Weight</span>' + miniStepper('ew' + i, x.w, 'kg', 0.5) : '') +
         '</div><input class="field" id="en' + i + '" placeholder="Note" value="' + esc(x.note || '') + '" style="margin:2px 0 0">';
     });
+    h += '<div id="newsets"></div><div class="row"><button class="ghost" id="addset">+ Add set</button></div>';
     h += '<button class="pillbtn c1 big" id="saveedit" style="margin-top:14px"><span class="lbl">Save changes</span></button>';
     const bg = sheet(h); wireSteppers(bg);
+    let added = 0;
+    const work = sets.filter(x => !x.wu), tmpl = work[work.length - 1] || sets[sets.length - 1] || { r: 8, w: 0 };
+    bg.querySelector('#addset').addEventListener('click', () => {
+      const i = sets.length + added++;
+      bg.querySelector('#newsets').insertAdjacentHTML('beforeend', '<div class="grp">Set ' + (i + 1) + ' · new</div><div class="fl">' +
+        (kind === 'timed' ? '<span class="fk">Time</span>' + miniStepper('ed' + i, tmpl.d || 30, 's', 5) : '<span class="fk">Reps</span>' + miniStepper('er' + i, tmpl.r, 'reps', 1)) +
+        (kind === 'weighted' ? '<span class="fk">Weight</span>' + miniStepper('ew' + i, tmpl.w, 'kg', 0.5) : '') +
+        '</div><input class="field" id="en' + i + '" placeholder="Note" value="" style="margin:2px 0 0">');
+    });
     bg.querySelector('#saveedit').addEventListener('click', () => {
-      sets.forEach((x, i) => {
-        const reps = Math.round(num(bg.querySelector('#er' + i).value)), wEl = bg.querySelector('#ew' + i);
+      const n0 = sets.length;
+      sets.slice(0, n0).forEach((x, i) => {
+        const rEl = bg.querySelector('#er' + i), dEl = bg.querySelector('#ed' + i), wEl = bg.querySelector('#ew' + i);
+        const reps = rEl ? Math.round(num(rEl.value)) : x.r, d = dEl ? Math.round(num(dEl.value)) : (x.d || 0);
         const w = wEl ? Math.round(num(wEl.value) * 100) / 100 : x.w, note = bg.querySelector('#en' + i).value.trim();
-        if (reps === x.r && w === x.w && note === (x.note || '')) return;
-        x.r = reps; x.w = w; x.note = note;
-        equeue[x.id] = { id: x.id, reps, weight: w, note };
-        Object.values(data.history).forEach(list => list.forEach(hh => hh.sets.forEach(y => { if (y.id === x.id) { y.r = reps; y.w = w; y.note = note; } })));
+        if (reps === x.r && w === x.w && d === (x.d || 0) && note === (x.note || '')) return;
+        x.r = reps; x.w = w; x.d = d; x.note = note;
+        equeue[x.id] = Object.assign({ id: x.id, reps, weight: w, note }, dEl ? { dur: d } : {});
+        Object.values(data.history).forEach(list => list.forEach(hh => hh.sets.forEach(y => { if (y.id === x.id) { y.r = reps; y.w = w; y.d = d; y.note = note; } })));
       });
+      // New sets: logged like a set ticked live, under this mission's date and day, after its last set.
+      const hs = (data.history[name] || []).find(hh => hh.date === m.date && (hh.day || '') === (m.day || ''));
+      for (let k = 0; k < added; k++) {
+        const i = n0 + k, wEl = bg.querySelector('#ew' + i);
+        const rEl = bg.querySelector('#er' + i), dEl = bg.querySelector('#ed' + i);
+        const reps = rEl ? Math.round(num(rEl.value)) : 0, dur = dEl ? Math.round(num(dEl.value)) : (tmpl.d || 0);
+        const w = wEl ? Math.round(num(wEl.value) * 100) / 100 : 0, note = bg.querySelector('#en' + i).value.trim();
+        if (!reps && !w && !(dEl && dur)) continue;
+        const id = uid(), n = sets.filter(x => !x.wu).length + 1;
+        queueSet({ id, exercise: name, setNo: n, reps, rl: null, weight: w, load: tmpl.load || (data.exercises[name] || {}).load || 1, warm: false, dur, dist: 0, incline: 0, note, time: m.end || m.time },
+          false, { date: m.date, day: m.day, away: m.away });
+        const ms = { ex: name, n, r: reps, w, load: tmpl.load || 1, wu: false, d: dur, flag: false, note, id };
+        m.sets.push(ms); sets.push(ms); openMission.ids.push(id);
+        if (hs) hs.sets.push({ n, r: reps, w, rl: null, wu: false, d: dur, m: 0, inc: 0, flag: false, note, id });
+      }
       store.set('equeue', equeue); saveData(); closeSheet();
       openMission = reportFromMission(m); render(); toast('Saved'); sync();
     });
@@ -938,16 +967,59 @@
     const add = cardioSessions(c => isWalk(c) || isRun(c)).filter(s => s.date === date).reduce((a, s) => a + topUp(s), 0);
     return { health, add, total: health + add, has: (data.steps || []).some(x => x.date === date) };
   }
+  // Daily totals for every day with Health data (or a logged walk), from..to inclusive.
+  function stepsDays(from, to) {
+    const out = [], d = new Date(from);
+    while (today(d) <= to) { const k = today(d); out.push(Object.assign({ date: k }, stepsDay(k))); d.setDate(d.getDate() + 1); }
+    return out;
+  }
+  const avgOf = list => list.length ? Math.round(list.reduce((a, d) => a + d.total, 0) / list.length) : 0;
+  // Low-steps alert: the last 30 full days against the year before them. Quiet until there are 30 days to compare with.
+  function stepsAlert() {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const a = new Date(y); a.setDate(a.getDate() - 29);
+    const b = new Date(y); b.setDate(b.getDate() - 364);
+    const recent = stepsDays(a, today(y)).filter(d => d.has);
+    const base = stepsDays(b, today(y)).filter(d => d.has);
+    if (recent.length < 20 || base.length < recent.length + 30) return null;
+    const r = avgOf(recent), yr = avgOf(base), drop = 1 - r / yr;
+    return { recent: r, year: yr, drop, low: drop >= 0.15 };
+  }
+  let stepsOpen = store.get('stepsOpen', false), stepsView = 'days', recOpen = store.get('recOpen', false);
   function stepsSection() {
-    const days = [];
-    for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(Object.assign({ date: today(d) }, stepsDay(today(d)))); }
     if (!(data.steps || []).length) return '<section><h2 class="sec c2">Steps</h2><p class="muted">No steps yet. Set up the Steps shortcut from the setup guide, and your Apple Health steps arrive here each morning.</p></section>';
-    const mx = Math.max(1000, ...days.map(d => d.total)), wk = days.slice(-8, -1).filter(d => d.has), avg = wk.length ? Math.round(wk.reduce((a, d) => a + d.total, 0) / wk.length) : 0;
-    const added = days.slice(-7).reduce((a, d) => a + d.add, 0), sp = stepsPerMetre();
-    return '<section><h2 class="sec c2"><span class="count">Last 14 days</span>Steps</h2><div class="panel"><div class="mh"><b style="color:var(--c2)">' + (wk.length ? fmtN(avg) + ' a day' : 'First day') + '</b><span>' + (wk.length ? 'last 7 full days' : 'average starts tomorrow') + '</span></div>' +
-      '<div class="mini steps">' + days.map(d => '<i style="height:' + Math.max(3, d.total / mx * 60) + 'px"><u style="height:' + (d.total ? d.add / d.total * 100 : 0) + '%"></u></i>').join('') + '</div>' +
-      '<div class="lg"><span><i style="background:var(--c2)"></i>Apple Health</span><span><i style="background:var(--c6)"></i>Added from logged walks and runs</span></div>' +
-      '<p class="muted" style="margin:6px 0 0">' + (added ? fmtN(added) + ' steps added this week. ' : '') + (sp.own ? 'Your stride: ' + fmtN(Math.round(sp.v * 1000)) + ' steps per km' + (sp.fromSettings ? ', from the Settings tab.' : '.') : 'Stride estimate: 1,300 steps per km. Set yours on the Settings tab.') + '</p></div></section>';
+    const t = new Date(), s13 = new Date(); s13.setDate(s13.getDate() - 13);
+    const days = stepsDays(s13, today(t));
+    const wk = days.slice(-8, -1).filter(d => d.has), avg = avgOf(wk), al = stepsAlert();
+    const low = al && al.low;
+    let h = '<section><h2 class="sec ' + (low ? 'c5' : 'c2') + ' secf" data-a="stepsfold"><span class="count">' + (wk.length ? fmtN(avg) + ' a day' : 'First day') + '<small>' + (wk.length ? 'last 7 full days' : 'average starts tomorrow') + '</small></span>' + (low ? '<em class="lowtag">Low</em>' : '') + 'Steps<i>' + (stepsOpen ? '▾' : '▸') + '</i></h2>';
+    if (low && !stepsOpen) h += '<p class="lowline">Last 30 days: ' + fmtN(al.recent) + ' a day, ' + Math.round(al.drop * 100) + '% below your 12-month ' + fmtN(al.year) + '.</p>';
+    if (!stepsOpen) return h + '</section>';
+    h += '<div class="panel"><div class="seg"><button class="' + (stepsView === 'days' ? 'on' : '') + '" data-a="stepsview" data-v="days">14 days</button><button class="' + (stepsView === 'months' ? 'on' : '') + '" data-a="stepsview" data-v="months">12 months</button></div>';
+    if (stepsView === 'days') {
+      const mx = Math.max(1000, ...days.map(d => d.total)), added = days.slice(-7).reduce((a, d) => a + d.add, 0), sp = stepsPerMetre();
+      h += '<div class="mini steps">' + days.map(d => '<i style="height:' + Math.max(3, d.total / mx * 60) + 'px"><u style="height:' + (d.total ? d.add / d.total * 100 : 0) + '%"></u></i>').join('') + '</div>' +
+        '<div class="axis">' + days.map((d, k) => '<span>' + (k % 2 ? '' : new Date(d.date + 'T12:00').getDate()) + '</span>').join('') + '</div>' +
+        '<div class="lg"><span><i style="background:var(--c2)"></i>Apple Health</span><span><i style="background:var(--c6)"></i>Added from logged walks and runs</span></div>' +
+        '<p class="muted" style="margin:6px 0 0">' + (added ? fmtN(added) + ' steps added this week. ' : '') + (sp.own ? 'Your stride: ' + fmtN(Math.round(sp.v * 1000)) + ' steps per km' + (sp.fromSettings ? ', from the Settings tab.' : '.') : 'Stride estimate: 1,300 steps per km. Set yours on the Settings tab.') + '</p>';
+    } else {
+      const months = [];
+      for (let k = 11; k >= 0; k--) {
+        const m0 = new Date(t.getFullYear(), t.getMonth() - k, 1), m1 = new Date(t.getFullYear(), t.getMonth() - k + 1, 0);
+        const end = k === 0 ? (() => { const y = new Date(); y.setDate(y.getDate() - 1); return y; })() : m1;
+        const list = end >= m0 ? stepsDays(m0, today(end)).filter(d => d.has) : [];
+        months.push({ m: m0, avg: avgOf(list), n: list.length, part: k === 0 });
+      }
+      const withData = months.filter(m => m.n), mx = Math.max(1000, ...months.map(m => m.avg));
+      const yr = avgOf([].concat(...withData.map(m => Array(m.n).fill({ total: m.avg }))));
+      const line = yr / mx * 70;
+      h += '<div class="mh"><b style="color:var(--c2)">' + (withData.length ? fmtN(yr) + ' a day' : '') + '</b><span>' + (withData.length ? (withData.length < 12 ? 'over ' + withData.length + ' month' + (withData.length > 1 ? 's' : '') + ' with data' : 'last 12 months') : '') + '</span></div>' +
+        '<div class="mini months" style="position:relative">' + (withData.length ? '<b class="avgline" style="bottom:' + line + 'px"></b>' : '') + months.map(m => '<i class="' + (m.part ? 'part' : '') + (m.n ? '' : ' none') + '" style="height:' + (m.n ? Math.max(3, m.avg / mx * 70) : 3) + 'px"></i>').join('') + '</div>' +
+        '<div class="axis">' + months.map(m => '<span>' + 'JFMAMJJASOND'[m.m.getMonth()] + '</span>').join('') + '</div>' +
+        '<p class="muted" style="margin:6px 0 0">Average per day for each month. The line is your 12-month average. This month counts up to yesterday.' + (withData.length < 12 ? ' To fill earlier months, run the Steps shortcut once with “last 365 days”.' : '') + '</p>';
+    }
+    if (al) h += '<p class="' + (al.low ? 'lowline' : 'muted') + '" style="margin:8px 0 0">Last 30 days: ' + fmtN(al.recent) + ' a day, ' + (al.drop > 0 ? Math.round(al.drop * 100) + '% below' : Math.round(-al.drop * 100) + '% above') + ' your 12-month ' + fmtN(al.year) + '.' + (al.low ? ' The alert shows at 15% below.' : '') + '</p>';
+    return h + '</div></section>';
   }
 
   // ---------- Runs ----------
@@ -1177,6 +1249,23 @@
     if (b.dataset.r === 'go') clearRest();
     else { session.rest.until += Number(b.dataset.r) * 1000; session.rest.total += Number(b.dataset.r); session.rest.alerted = false; save(); renderRest(); }
   });
+
+  // ---------- Hold + or − to repeat ----------
+  // One step on tap; hold and it repeats, faster the longer you hold. The click that ends a hold is swallowed.
+  (function () {
+    let t = null, sel = null, n = 0, x0 = 0, y0 = 0, swallow = false;
+    const stop = () => { clearTimeout(t); t = null; if (n > 0) swallow = true; sel = null; n = 0; };
+    const fire = () => { const b = sel && document.querySelector(sel); if (!b) { stop(); return; } b.click(); n++; t = setTimeout(fire, n < 4 ? 170 : n < 12 ? 90 : 45); };
+    document.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button[data-step]'); if (!b) return;
+      swallow = false; n = 0; x0 = e.clientX; y0 = e.clientY;
+      sel = 'button[data-step="' + b.dataset.step + '"]' + ['a', 'f', 'e', 's', 'd'].filter(k => b.dataset[k] != null).map(k => '[data-' + k + '="' + CSS.escape(b.dataset[k]) + '"]').join('');
+      clearTimeout(t); t = setTimeout(fire, 420);
+    });
+    document.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 12) { clearTimeout(t); t = null; sel = null; } });
+    ['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, stop));
+    document.addEventListener('click', e => { if (swallow && e.isTrusted) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  })();
 
   // ---------- Pull down to sync ----------
   // At the top of any screen, pull down and let go past the line: send what is waiting and fetch the sheet. Not during a mission.
@@ -1616,6 +1705,9 @@
     else if (a === 'delcardio') confirmSheet('Delete this ' + cardioTab.toLowerCase() + '?', () => deleteCardio(b.dataset.key), 'Delete');
     else if (a === 'delworkout') confirmSheet('Delete this mission? Every set is removed from the sheet.', deleteWorkout, 'Delete');
     else if (a === 'exhist') openHistory(b.dataset.n);
+    else if (a === 'recfold') { recOpen = !recOpen; store.set('recOpen', recOpen); render(); }
+    else if (a === 'stepsfold') { stepsOpen = !stepsOpen; store.set('stepsOpen', stepsOpen); render(); }
+    else if (a === 'stepsview') { stepsView = b.dataset.v; render(); }
     else if (a === 'year') { yearOpen = !yearOpen; store.set('yearOpen', yearOpen); yearAnim = yearOpen; render(); }
     else if (a === 'shortweek') { shortOpen = !shortOpen; render(); }
     else if (a === 'run') runSheet();
