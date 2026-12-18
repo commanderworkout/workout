@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.8';
+  const VERSION = '2.9';
   const $app = document.getElementById('app');
   const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
@@ -246,8 +246,50 @@
     else if (waiting) { cls = 'warn'; txt = waiting + ' waiting'; }
     return '<span class="pill ' + cls + '" id="syncpill">' + txt + '</span>';
   }
-  function updatePill() { const p = document.getElementById('syncpill'); if (p) p.outerHTML = syncPill(); }
+  function updatePill() {
+    const p = document.getElementById('syncpill'); if (p) p.outerHTML = syncPill();
+    const st = syncState(), d = document.getElementById('syncdot'); if (d) d.className = 'sdot ' + st.c;
+    const r = document.getElementById('syncrow'); if (r) r.textContent = st.t + (data && data.fetchedAt ? ' · plan ' + new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+    const g = document.getElementById('greetsys'); if (g) g.textContent = st.line;
+  }
   function pipsHtml(p) { return '<span class="pips">' + p.map(x => '<i class="' + x + '"></i>').join('') + '</span>'; }
+  // Rank for a week: a solid pip per planned day (Upper/Lower A/B), a hollow pip per other mission,
+  // no empty slots (canon shows only what is earned), and the admiral's bar when a bonus mission tops a full week. Cardio days sit below as bars.
+  function rankHtml(list, cardio, full) {
+    const solid = list.filter(s => MAIN.includes(s.day)).length;
+    const bonus = full && list.some(s => isBonus(s.day));
+    const hollow = list.length - solid - (bonus ? list.filter(s => isBonus(s.day)).length : 0);
+    const p = Array(solid).fill('gold').concat(Array(hollow).fill('half'));
+    return '<span class="rank"><span class="pips' + (bonus ? ' adm' : '') + '">' + p.map(x => '<i class="' + x + '"></i>').join('') + '</span>' +
+      '</span>';
+  }
+  // Rank from a week's pips: a solid pip is a full step, a hollow pip a half step. A bonus on a full week flies the admiral's bar.
+  function rankOf(list, full) {
+    const solid = list.filter(s => MAIN.includes(s.day)).length, hollow = list.length - solid;
+    if (full && list.some(s => isBonus(s.day))) return 'Admiral';
+    const p = Math.min(4, solid + hollow * 0.5);
+    return p >= 4 ? 'Captain' : p >= 3 ? 'Commander' : p >= 2.5 ? 'Lt Commander' : p >= 2 ? 'Lieutenant' : p >= 1.5 ? 'Lieutenant jg' : p >= 0.5 ? 'Ensign' : 'Cadet';
+  }
+  function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 864e5 + 1) / 7); }
+  // An LCARS bracket frame: elbow top and bottom, a rail with a readout, and the content inside.
+  function frame(cls, title, code, num, body, extraRail) {
+    return '<section><div class="lf ' + cls + '"><div class="lf-el top"></div><div class="lf-bar top"><span class="ln"></span><span class="ln k2"></span><span class="ln k4"></span><span class="cap"></span><span class="ttl">' + title + '</span></div>' +
+      '<div class="lf-rail">' + (extraRail || '') + '<span>' + code + '</span><b>' + num + '</b></div><div class="lf-body">' + body + '</div>' +
+      '<div class="lf-el bot"></div><div class="lf-bar bot"><span class="ln"></span><span class="cap"></span></div></div></section>';
+  }
+  function syncState() {
+    const waiting = Object.keys(queue).length + Object.keys(bqueue).length;
+    if (syncing) return { c: 'busy', t: 'Syncing', line: 'syncing' };
+    if (!cfg.url) return { c: 'bad', t: 'Not connected', line: 'not connected to the sheet' };
+    if (lastError && navigator.onLine) return { c: 'bad', t: 'Sync failed', line: 'sync fault' + (waiting ? ', ' + waiting + ' waiting' : '') };
+    if (waiting) return { c: 'warn', t: waiting + ' waiting', line: waiting + ' entries waiting' };
+    if (!navigator.onLine) return { c: 'warn', t: 'Offline', line: 'offline, logging locally' };
+    return { c: 'ok', t: 'Synced', line: 'all systems nominal' };
+  }
+  function weekLists(wk) {
+    const all = (data.sessions || []).filter(s => weekStart(s.date) === wk);
+    return { list: all.filter(s => !['Swim', 'Walk', 'Run'].includes(s.day)), cardio: all.filter(s => ['Swim', 'Walk', 'Run'].includes(s.day)) };
+  }
 
   function render() {
     if (view === 'settings') renderSettings();
@@ -288,28 +330,63 @@
     const doneWk = {};
     (data.sessions || []).forEach(s => { if (s.date >= ws && (!doneWk[s.day] || s.date > doneWk[s.day])) doneWk[s.day] = s.date; });
     const n = st.cur.n, fullNow = MAIN.every(d => st.cur.main.has(d));
-    let html = header('Workout', '', syncPill() + gear) + '<main>';
+    const wk = weekLists(ws), fullNow2 = isFullWeek(ws, wk.list), sy = syncState();
+    const surname = ((data.settings && data.settings.name) || '').trim().split(/\s+/).pop();
+    let html = header('Welcome aboard', '', '') + '<main>';
+    html += '<p class="greet"><b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b> · week ' + isoWeek(new Date()) + ' · <span id="greetsys">' + esc(sy.line) + '</span></p>';
     if (lastError && navigator.onLine) html += '<p class="alert">' + esc(lastError) + '</p>';
     if (!session) html += debriefCard();
-    html += '<section><div class="streak"><div class="stat c1"><b>' + st.streak + '</b><span>week streak</span></div><div class="stat c4"><b>' + st.fullWeeks + '</b><span>full weeks</span></div></div>' +
-      '<div class="wkrow">' + pipsHtml([0, 1, 2, 3].map(i => (i < n ? 'gold' : 'empty'))) + '<span class="wkt">This week ' + n + (n === 1 ? ' mission' : ' missions') + '</span><span class="wks">' +
-      (n < 2 ? (2 - n) + ' to minimum' : fullNow ? 'Minimum met · full week' : 'Minimum met · ' + (MAIN.length - st.cur.main.size) + ' to go') + '</span></div>' + lastMissionLine() + '</section>';
-    if (session) html += '<section><button class="pillbtn c5 big" data-a="resume"><span class="lbl">Continue ' + esc(session.day) + '</span><span class="meta">Mission in progress</span></button></section>';
-    else if (next) html += '<section><h2 class="sec c1">Next: ' + esc(next) + '</h2><button class="pillbtn c5 engage" data-a="engage" data-day="' + esc(next) + '"><span class="lbl">Engage</span><span class="meta">' +
-      data.routine.filter(r => r.day === next).length + ' exercises · about ' + estMinutes(next) + ' min</span></button></section>';
-    const main = days.filter(d => !isShort(d)), short = days.filter(isShort);
-    html += '<section><h2 class="sec c3"><span class="count">' + st.cur.main.size + ' / 4</span>This week</h2>' + main.map((d, i) => {
-      const cnt = data.routine.filter(r => r.day === d).length, ld = lastDoneOf(d);
-      if (doneWk[d]) return dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓');
-      return dayButton(d, d === next ? 'next' : ['c2', 'c4', 'c6', 'c7', 'c3'][i % 5], cnt + ' exercises' + (ld ? ' · last ' + fmtDate(ld) : ''), d === next ? 'Next' : '');
-    }).join('') + '</section>';
-    if (short.length) {
-      const sd = short.filter(d => doneWk[d]);
-      html += '<section><button class="fold2 c6f' + (shortOpen ? ' open' : '') + '" data-a="shortweek"><b>Short week</b><span>' + (sd.length ? sd.map(d => esc(d) + ' done ' + fmtDay(doneWk[d]).split(' ')[0]).join(' · ') : short.map(esc).join(' · ')) + '</span><i>' + (shortOpen ? '▾' : '▸') + '</i></button>' +
-        (shortOpen ? short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') : '') + '</section>';
+    // Status report
+    const last = workouts().slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+    const yd = new Date(); yd.setDate(yd.getDate() - 1);
+    const lastWhen = last ? (last.date === today() ? 'today' : last.date === today(yd) ? 'yesterday' : fmtDay(last.date)) : '';
+    let stepsRow = '';
+    if ((data.steps || []).length) {
+      const td = stepsDay(today()), s7 = new Date(); s7.setDate(s7.getDate() - 7);
+      const wk7 = stepsDays(s7, today(yd)).filter(d => d.has), al = stepsAlert();
+      const hrs = (data.steps || []).filter(x => x.date === today()).map(x => Number(x.hour));
+      const at = hrs.length ? ' at ' + ('0' + Math.max(...hrs)).slice(-2) + ':00' : '';
+      stepsRow = '<div class="srow' + (al && al.low ? ' low' : '') + '"><span class="k">Steps</span><span class="t1"><span style="color:var(--c2)">' + fmtN(td.total) + '</span> today' + at + '<br><span style="color:var(--muted)">' + (wk7.length ? fmtN(avgOf(wk7)) + ' a day, 7 days' : 'average from tomorrow') + (al && al.low ? ' · low' : '') + '</span></span></div>';
     }
-    html += homeTiles();
-    html += '<p class="foot-note">Plan from sheet ' + (data.fetchedAt ? new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–') + ' · v' + VERSION + '</p></main>';
+    html += frame('fr', 'Status report', 'WK', String(isoWeek(new Date())),
+      '<div class="srow"><span class="k">This week</span>' + rankHtml(wk.list, wk.cardio, fullNow2) + '<span class="t1" style="color:var(--c2)">' + (n < 2 ? (2 - n) + ' to minimum' : fullNow ? 'Minimum met<br><span style="color:var(--c7)">Full week</span>' : 'Minimum met<br><span style="color:var(--muted)">' + (MAIN.length - st.cur.main.size) + ' to go</span>') + '</span></div>' +
+      (last ? '<div class="srow"><span class="k">Last mission</span><span class="t1"><span style="color:' + dayColour(last.day) + '">' + esc(last.day || 'No day') + '</span> · ' + lastWhen + '</span></div>' : '') +
+      stepsRow +
+      '<div class="srow two"><div><span class="k">Week streak</span><span class="n" style="color:var(--c1)">' + st.streak + '</span></div><div><span class="k">Full weeks</span><span class="n" style="color:var(--c4)">' + st.fullWeeks + '</span></div></div>',
+      '<i class="sdot ' + sy.c + '" id="syncdot"></i>');
+    // Missions
+    const main = days.filter(d => !isShort(d) && !isBonus(d)), bonus = days.filter(isBonus), short = days.filter(isShort);
+    const ab = d => d.split(' ').map(w => w[0]).join('').toUpperCase();
+    let mb = '<div class="strip">' + main.map((d, i) => {
+      const ld = lastDoneOf(d), cls = doneWk[d] ? 'done' : d === next ? 'nx' : ['c7', 'c4', 'c6', 'c2'][i % 4];
+      const sub = doneWk[d] ? '✓ ' + fmtDay(doneWk[d]).split(' ')[0] : d === next ? 'Next' : ld ? fmtDate(ld) : 'new';
+      return '<button class="' + cls + '" data-a="start" data-day="' + esc(d) + '" aria-label="' + esc(d) + '"><small>' + esc(sub) + '</small>' + esc(ab(d)) + '</button>';
+    }).join('') + '<span class="end"></span></div>';
+    const engage = session
+      ? '<button class="gl" data-a="resume"><b>Continue</b><span>' + esc(session.day) + ' · in progress</span></button>'
+      : next ? '<button class="gl" data-a="engage" data-day="' + esc(next) + '"><b>Engage</b><span>' + esc(next) + ' · ' + data.routine.filter(r => r.day === next).length + ' ex · ~' + estMinutes(next) + ' min</span></button>'
+      : '<button class="gl" data-a="away"><b>Engage</b><span>Build a session</span></button>';
+    const side = (bonus.length ? '<button class="sb1" data-a="start" data-day="' + esc(bonus[0]) + '"' + (doneWk[bonus[0]] ? ' style="background:var(--panel2);color:var(--muted)"' : '') + '>' + (doneWk[bonus[0]] ? '✓ ' : '') + 'Bonus</button>' : '') +
+      (short.length ? '<button class="sb2' + (shortOpen ? ' on' : '') + '" data-a="shortweek">Reduced</button>' : '');
+    mb += '<div class="big">' + (side ? '<div class="side">' + side + '</div>' : '') + engage + '</div>';
+    if (short.length && shortOpen) {
+      const sd = short.filter(d => doneWk[d]);
+      mb += '<div class="rp"><div class="rp-h"><span class="k">Reduced protocol</span><span class="chev">' + (sd.length ? sd.map(d => esc(d) + ' done ' + fmtDay(doneWk[d]).split(' ')[0]).join(' · ') : 'Standing by') + ' ▾</span></div>' +
+        short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') + '</div>';
+    }
+    mb += '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>' +
+      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away session</b></button></div>';
+    html += frame('fm', 'Missions', 'MS', ('0' + n).slice(-2), mb);
+    // Systems
+    const lm = missionList()[0], w = latest('kg'), alerts = balanceAlerts();
+    const row = (a, c, t, v, id) => '<button data-a="' + a + '"><i class="blk ' + c + '"></i><b>' + t + '</b><span' + (id ? ' id="' + id + '"' : '') + '>' + v + '</span></button>';
+    html += frame('fs', 'Systems', 'SY', '04', '<div class="sysl">' +
+      row('missions', 'c4', 'Mission log', lm ? missionStats(lm).sets + ' sets · ' + esc(lm.day || 'No day') + ' ' + (lm.date === today() ? 'today' : fmtDate(lm.date)) : 'no missions yet') +
+      row('cardio', 'c7', 'Cardio', (() => { const ws2 = weekStart(), sw = cardioSessions(isSwim).filter(x => x.date >= ws2).length, km = cardioSessions(isWalk).filter(x => x.date >= ws2).reduce((a, x) => a + walkDist(x), 0) / 1000; return (sw ? sw + (sw === 1 ? ' swim' : ' swims') : '0 swims') + (km ? ' · ' + km.toFixed(1) + ' km' : '') + ' this week'; })()) +
+      row('bio', 'c6', 'Biometrics' + (alerts.length ? ' <i class="tdot ' + (alerts.some(x => x.level === 'red') ? 'red' : 'amber') + '"></i>' : ''), w ? w.v.toFixed(1) + ' kg · ' + fmtDate(w.date) : 'no entries yet') +
+      row('syncnow', 'c2', 'Sync', esc(sy.t) + (data.fetchedAt ? ' · plan ' + new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''), 'syncrow') +
+      row('settings', 'c1', 'Setup', 'v' + VERSION) + '</div>');
+    html += '</main>';
     $app.innerHTML = html;
   }
 
@@ -450,10 +527,10 @@
     const foot = cardioSessions(c => isWalk(c) || isRun(c)), runs = cardioSessions(isRun);
     const walkW = weeks.map(w => foot.filter(s => weekStart(s.date) === w).reduce((a, s) => a + (tooFast(s) ? 0 : walkDist(s)), 0) / 1000);
     const bars = (vals, color) => { const mx = Math.max(1, ...vals); return '<div class="mini">' + vals.map((v, i) => '<i class="' + (i === vals.length - 1 ? 'cur' : '') + '" style="height:' + Math.max(4, v / mx * 46) + 'px' + (i === vals.length - 1 ? '' : ';background:' + color) + '"></i>').join('') + '</div>'; };
-    let h = '<section><h2 class="sec c7">Per week</h2><div class="panel">' +
+    let h = '<section><div class="pair"><button class="pillbtn c3" data-a="swim"><span class="lbl">Log swim</span></button><button class="pillbtn c2" data-a="walk"><span class="lbl">Log walk</span></button></div><button class="pillbtn c5" data-a="run" style="margin-top:0"><span class="lbl">Log run</span></button></section>' +
+      '<section><h2 class="sec c7">Per week</h2><div class="panel">' +
       '<div class="mh"><b style="color:var(--c7)">Swims per week</b><span>this week ' + swimW[7] + '</span></div>' + bars(swimW, 'var(--c7)') +
       '<div class="mh" style="margin-top:12px"><b style="color:var(--c6)">Km on foot per week</b><span>this week ' + walkW[7].toFixed(1) + '</span></div>' + bars(walkW, 'var(--c6)') + '</div>' +
-      '<div class="pair" style="margin-top:8px"><button class="pillbtn c3" data-a="swim"><span class="lbl">Log swim</span></button><button class="pillbtn c2" data-a="walk"><span class="lbl">Log walk</span></button></div><button class="pillbtn c5" data-a="run" style="margin-top:0"><span class="lbl">Log run</span></button>' +
       '</section>';
     const longest = swims.slice().sort((a, b) => laps(b) - laps(a))[0];
     const most = walks.slice().sort((a, b) => climb(b) - climb(a))[0];
@@ -843,7 +920,7 @@
     const n = ms.length;
     let html = header('Weekly debrief', 'home', '') + '<main><p class="logcode">Debrief ' + logCode(wk).slice(4) + ' · ' + fmtDate(wk) + ' to ' + fmtDate(today(end)) + '</p>';
     html += '<section><h2 class="sec c3"><span class="count">' + n + (n === 1 ? ' mission' : ' missions') + '</span>Week of ' + fmtDate(wk) + '</h2><div class="wkrow" style="margin-top:0">' +
-      pipsHtml([0, 1, 2, 3].map(i => (i < n ? 'gold' : 'empty'))) + '<span class="wkt">' + (n >= 2 ? 'Streak kept' : 'Streak broken') + '</span><span class="wks">' +
+      (() => { const w = weekLists(wk); return rankHtml(w.list, w.cardio, isFull); })() + '<span class="wkt">' + (n >= 2 ? 'Streak kept' : 'Streak broken') + '</span><span class="wks">' +
       (isFull ? 'Full week' : wk >= cutoverWeek() ? 'Not a full week · ' + missing.join(', ') + ' missing' : 'Not a full week') + '</span></div></section>';
     const cmp = Plan.compare(v, pv);
     html += '<section><div class="stats"><div class="stat c2"><b>' + fmtN(v) + '</b><span>kg volume</span></div><div class="stat c7"><b>' + (cmp ? (cmp.dir === 'up' ? '▲ ' : cmp.dir === 'down' ? '▼ ' : '= ') + Math.abs(cmp.pct) + '%' : '–') + '</b><span>vs week before</span></div></div>' + (mins ? '<p class="muted" style="margin:8px 2px 0">' + (mins >= 60 ? Math.floor(mins / 60) + ' h ' : '') + (mins % 60) + ' min trained' + (ms.some(m => !missionStats(m).mins) ? ' (Fitbod sessions not counted)' : '') + '.</p>' : '') + '</section>';

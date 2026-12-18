@@ -352,6 +352,63 @@ h2.secf .lowtag{font-style:normal;background:#000;color:var(--c5);border-radius:
 
 html,body,button,input{touch-action:manipulation}
 .stepper button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* v2.9 rank */
+.rank{display:flex;flex-direction:column;align-items:flex-start;gap:5px;align-self:center}
+.pips i.half{background:#000;box-shadow:0 0 0 1.5px #000,0 0 0 2.5px #d8a84a,0 0 6px rgba(242,193,78,.6)}
+.pips.adm{padding:4px 7px;border:2px solid #d8a84a;border-radius:3px;background:#000;box-shadow:0 0 0 1px #000,0 0 8px rgba(242,193,78,.55)}
+.cmarks{display:flex;gap:4px;padding-left:1px}.cmarks b{display:block;width:12px;height:4px;border-radius:2px}
+
+/* v2.9 LCARS frames */
+.lf{--fc:var(--c4);display:grid;grid-template-columns:44px 1fr;margin:6px 0 14px}
+.lf.fr{--fc:var(--c4)}.lf.fm{--fc:var(--c2)}.lf.fs{--fc:var(--c3)}
+.lf-el{background:var(--fc);height:30px;width:44px}.lf-el.top{border-radius:24px 0 0 0}.lf-el.bot{border-radius:0 0 0 24px}
+.lf-bar{position:relative;height:30px;display:flex;align-items:flex-start;gap:4px}.lf-bar.bot{align-items:flex-end}
+.lf-bar .ln{height:11px;background:var(--fc);flex:1}.lf-bar .ln.k2{flex:none;width:46px;background:var(--c2)}.lf-bar .ln.k4{flex:none;width:28px;background:var(--c4)}
+.lf.fm .lf-bar .ln.k2{background:var(--c1)}.lf.fr .lf-bar .ln.k4{background:var(--c7)}
+.lf-bar .cap{height:11px;width:22px;background:var(--fc);border-radius:0 6px 6px 0}
+.lf-bar::before{content:"";position:absolute;left:0;width:14px;height:14px}
+.lf-bar.top::before{top:11px;background:radial-gradient(circle at 100% 100%,transparent 13.5px,var(--fc) 14px)}
+.lf-bar.bot::before{bottom:11px;background:radial-gradient(circle at 100% 0,transparent 13.5px,var(--fc) 14px)}
+.lf-bar .ttl{position:absolute;right:30px;top:-3px;background:#000;padding:0 8px;font-size:17px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--fc);line-height:17px}
+.lf-rail{background:var(--fc);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:0 5px 4px 0;color:#000;font-size:10px;font-weight:700;letter-spacing:.04em}
+.lf-rail b{font-size:17px;line-height:1}
+.lf-body{padding:8px 0 8px 12px;min-width:0;overflow:hidden}
+.greet{margin:-6px 0 8px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}.greet b{color:var(--c2);font-weight:700}
+.sdot{display:block;width:8px;height:8px;border-radius:50%;margin:0 2px 6px auto;background:var(--c7);box-shadow:0 0 6px var(--c7)}
+.sdot.warn,.sdot.busy{background:var(--c1);box-shadow:0 0 6px var(--c1)}.sdot.busy{animation:blink .8s infinite}.sdot.bad{background:var(--c5);box-shadow:0 0 8px var(--c5);animation:blink 1s infinite}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.srow .n{font-size:26px;font-weight:700;line-height:1}
+.srow .t1{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:right;line-height:1.15;white-space:nowrap}
+.srow .rank{align-self:center}.srow .pips{margin:0;gap:5px}.srow .pips i{width:12px;height:12px}
+.srow.two{gap:0}.srow.two>div{flex:1;display:flex;align-items:baseline;justify-content:space-between;padding-right:8px}.srow.two>div+div{padding:0 0 0 8px;border-left:1px solid var(--line)}
+.srow.low .k,.srow.low .t1 span{color:var(--c5)!important}
+.lf .strip{display:flex;gap:4px;height:44px;margin-bottom:6px}
+.lf .strip>button{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#000;font-weight:700;text-transform:uppercase;font-size:14px;letter-spacing:.05em;line-height:1.05}
+.lf .strip>button:first-child{border-radius:22px 0 0 22px}
+.lf .strip>button small{font-size:9px;letter-spacing:.1em;opacity:.75}
+.lf .strip .done{background:var(--panel2);color:var(--muted)}.lf .strip .done small{color:var(--c7);opacity:1}
+.lf .strip .nx{background:var(--c1)}
+.lf .strip .end{flex:none;width:22px;background:var(--c1);border-radius:0 22px 22px 0}
+.lf .big{display:flex;gap:4px;height:92px}
+.lf .big .gl{flex:1;background:var(--c1);border-radius:0 46px 46px 0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 12px 0 18px;color:#000;text-transform:uppercase;text-align:left}
+.lf .big .side+.gl{border-radius:0 46px 46px 0}.lf .big .gl:first-child{border-radius:46px}
+.lf .big .gl b{font-size:30px;letter-spacing:.08em;line-height:1}.lf .big .gl span{font-size:13px;opacity:.8;text-transform:none}
+.lf .big .side{width:96px;display:flex;flex-direction:column;gap:4px}
+.lf .big .side button{flex:1;color:#000;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.lf .big .side .sb1{background:var(--c3);border-radius:22px 0 0 0}.lf .big .side .sb2{background:var(--c6);border-radius:0 0 0 22px}
+.lf .big .side button:only-child{border-radius:22px 0 0 22px}.lf .big .side .sb2.on{box-shadow:inset 0 0 0 3px #000}
+.rp{margin:8px 0 2px;border-left:10px solid var(--c6);border-radius:0 0 0 18px;padding:2px 0 6px 10px}
+.rp-h{display:flex;justify-content:space-between;align-items:baseline;padding:2px 0 6px}.rp-h .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rp-h .chev{color:var(--c6);font-size:12px;letter-spacing:.12em;text-transform:uppercase}.rp .pillbtn{margin:0 0 6px}
+.qlog{display:flex;gap:4px;margin-top:6px;height:50px}.qlog>*{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:0 12px 7px;color:#000;text-transform:uppercase;font-weight:700}
+.qlog b{font-size:15px;letter-spacing:.05em}.qlog small{font-size:9px;letter-spacing:.1em;opacity:.75}
+.qlog>:first-child{border-radius:25px 0 0 25px}.qlog>:last-child{border-radius:0 25px 25px 0}.qlog>:only-child{border-radius:25px}
+.sysl button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);text-align:left}
+.sysl button:last-child{border-bottom:0}.sysl .blk{width:10px;height:22px;border-radius:3px;flex:none}
+.sysl b{flex:1;font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:var(--text);white-space:nowrap}.sysl span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:right}
 </style>
 </head>
 <body>
