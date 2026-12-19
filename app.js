@@ -1,8 +1,9 @@
 (function () {
   'use strict';
-  const VERSION = '2.10';
+  const VERSION = '2.11';
   const $app = document.getElementById('app');
-  const MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
+  // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
+  let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
 
   // ---------- Storage ----------
   const store = {
@@ -250,8 +251,9 @@
   function updatePill() {
     const p = document.getElementById('syncpill'); if (p) p.outerHTML = syncPill();
     const st = syncState(), d = document.getElementById('syncdot'); if (d) d.className = 'cap sync ' + st.c;
+    const tl = document.getElementById('tfsync'); if (tl) tl.className = 'tfsync ' + st.c;
     const r = document.getElementById('syncrow'); if (r) r.textContent = st.t + (data && data.fetchedAt ? ' · plan ' + new Date(data.fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
-    const g = document.getElementById('greetsys'); if (g) g.textContent = st.line;
+    const g = document.getElementById('greetsys'); if (g) { g.textContent = st.line; g.className = 'gsys ' + st.c; }
   }
   function pipsHtml(p) { return '<span class="pips">' + p.map(x => '<i class="' + x + '"></i>').join('') + '</span>'; }
   // Rank for a week: a solid pip per planned day (Upper/Lower A/B), a hollow pip per other mission,
@@ -293,6 +295,8 @@
   }
 
   function render() {
+    if (data && data.routine && data.routine.length) { const d = routineDays().filter(x => !isShort(x) && !isBonus(x)); if (d.length) MAIN = d; }
+    updatePill();
     if (view === 'settings') renderSettings();
     else if (view === 'session' && session) renderSession();
     else if (view === 'report') renderReport(store.get('lastReport', null));
@@ -333,7 +337,7 @@
     const n = st.cur.n, fullNow = MAIN.every(d => st.cur.main.has(d));
     const wk = weekLists(ws), fullNow2 = isFullWeek(ws, wk.list), sy = syncState();
     const surname = ((data.settings && data.settings.name) || '').trim().split(/\s+/).pop();
-    let html = header('Welcome aboard', '', '', '<b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b> · week ' + isoWeek(new Date()) + ' · <span id="greetsys">' + esc(sy.line) + '</span>') + '<main>';
+    let html = header('Welcome aboard', '', '', '<b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b><br><span id="greetsys" class="gsys ' + sy.c + '">' + esc(sy.line) + '</span>') + '<main>';
     if (lastError && navigator.onLine) html += '<p class="alert">' + esc(lastError) + '</p>';
     if (!session) html += debriefCard();
     // Status report
@@ -474,7 +478,7 @@
     const lastScan = list.slice(-1)[0], al = balanceAlerts();
     const d30 = (x, u, good) => x && x.has30 ? '<span style="color:' + (x.d === 0 ? 'var(--muted)' : (x.d > 0) === good ? 'var(--c7)' : 'var(--c1)') + '">' + (x.d > 0 ? '▲ ' : x.d < 0 ? '▼ ' : '= ') + Math.abs(x.d).toFixed(1) + u + '</span>' : '<span style="color:var(--muted)">no scan 30 days back</span>';
     const rowv = (k, v, c, sub) => '<div class="srow"><span class="k">' + k + '</span><span class="t1"><span class="big1" style="color:' + c + '">' + v + '</span><br>' + sub + '</span></div>';
-    let html = header('Biometrics', 'home', '', '<b>Systems log</b> · ' + (lastScan ? 'last entry ' + fmtDate(lastScan.date) + ' · ' + list.length + (list.length === 1 ? ' entry' : ' entries') : 'no entries yet')) + '<main>';
+    let html = header('Biometrics', 'home', '', '<b>Systems log</b><br>' + (lastScan ? list.length + (list.length === 1 ? ' entry' : ' entries') + ' · last ' + fmtDate(lastScan.date) : 'no entries yet')) + '<main>';
     // Hull status: the headline readouts, with the two log buttons
     html += frame('fr', 'Hull status', 'HS', ('0' + list.length).slice(-2).slice(-2),
       (L.kg ? rowv('Weight', L.kg.v.toFixed(1) + ' kg', 'var(--c2)', d30(L.kg, ' kg in 30 days', false)) : '<p class="muted">No weight logged yet.</p>') +
@@ -817,7 +821,7 @@
     const top = h => { const w = h.sets.filter(x => !x.wu); return kind === 'weighted' ? Math.max(...w.map(x => x.w)) : kind === 'timed' ? Math.max(...w.map(x => x.d)) : Math.max(...w.map(x => x.r)); };
     const vol = h => Plan.volume(h.sets, kind, (h.sets[0] && h.sets[0].load) || (data.exercises[name] || {}).load || 1);
     const unit = kind === 'weighted' ? 'kg' : kind === 'timed' ? 's' : 'reps';
-    let html = header(name, 'histback', '') + '<main><p class="logcode">Exercise history' + (exhLoading ? ' · loading from sheet' : cached ? '' : ' · recent only, offline') + '</p>' +
+    let html = header(name, 'histback', '', '<b>Exercise history</b>' + (exhLoading ? ' · loading from sheet' : cached ? '' : ' · recent only, offline')) + '<main>' +
       '<div class="chips">' + [['3m', '3 months'], ['1y', '1 year'], ['all', 'All']].map(([k, l]) => '<button class="chip' + (k === exhRange ? ' on' : '') + '" data-a="exrange" data-rg="' + k + '">' + l + '</button>').join('') + '</div>';
     if (!list.length) { $app.innerHTML = html + '<p class="muted">No sessions in this range.</p></main>'; return; }
     const bestTop = Math.max(...list.map(top)), bestVol = Math.max(...list.map(vol));
@@ -981,7 +985,7 @@
     const mainDone = new Set(ms.map(m => m.day).filter(d => MAIN.includes(d))), missing = MAIN.filter(d => !mainDone.has(d));
     const isFull = isFullWeek(wk, workouts().filter(s => weekStart(s.date) === wk));
     const n = ms.length;
-    let html = header('Weekly debrief', 'home', '') + '<main><p class="logcode">Debrief ' + logCode(wk).slice(4) + ' · ' + fmtDate(wk) + ' to ' + fmtDate(today(end)) + '</p>';
+    let html = header('Weekly debrief', 'home', '', '<b>Debrief ' + logCode(wk).slice(4) + '</b><br>' + fmtDate(wk) + ' to ' + fmtDate(today(end))) + '<main>';
     html += '<section><h2 class="sec c3"><span class="count">' + n + (n === 1 ? ' mission' : ' missions') + '</span>Week of ' + fmtDate(wk) + '</h2><div class="wkrow" style="margin-top:0">' +
       (() => { const w = weekLists(wk); return rankHtml(w.list, w.cardio, isFull); })() + '<span class="wkt">' + (n >= 2 ? 'Streak kept' : 'Streak broken') + '</span><span class="wks">' +
       (isFull ? 'Full week' : wk >= cutoverWeek() ? 'Not a full week · ' + missing.join(', ') + ' missing' : 'Not a full week') + '</span></div></section>';
@@ -1306,7 +1310,9 @@
   function setRow(ex, ei, si, code, nk) {
     const s = ex.sets[si], key = ei + ':' + si;
     let cls = 'set' + (s.done ? ' done' : '') + (s.warm ? ' warm' : '') + (ex.kind === 'cardio' ? ' wide' : '') + (key === nk ? ' next' : '');
-    let h = '<div class="' + cls + '"><span class="n' + (code ? ' code ' + code.c : '') + '">' + (code ? code.t : s.warm ? 'W' : si + 1) + '</span>';
+    // Unticked sets sit on a sliding row: swipe left to show Remove.
+    let h = (s.done ? '' : '<div class="setw"><button class="rmx" data-a="rmset" data-e="' + ei + '" data-s="' + si + '">Remove</button>') +
+      '<div class="' + cls + '"' + (s.done ? '' : ' data-sw="1"') + '><span class="n' + (code ? ' code ' + code.c : '') + '">' + (code ? code.t : s.warm ? 'W' : si + 1) + '</span>';
     const t = session.timer;
     if (ex.kind === 'timed' && !s.done) {
       if (t && t.ei === ei && t.si === si) {
@@ -1318,13 +1324,14 @@
     else if (ex.kind === 'cardio') h += stepper('dur', Math.round(s.dur / 60), 'min', 1, ei, si) + stepper('dist', s.dist, 'm', 50, ei, si) + stepper('incline', s.incline, '%', 0.5, ei, si);
     else { if (ex.kind === 'weighted') h += stepper('weight', s.weight, 'kg', ex.step, ei, si); h += stepper('reps', s.reps, 'reps', 1, ei, si); }
     h += '<button class="check" data-a="check" data-e="' + ei + '" data-s="' + si + '">✓' + (s.done && s.rl != null ? '<small>' + (s.rl >= 4 ? '4+' : s.rl) + ' left</small>' : '') + (s.done && s.flag ? '<small class="fl">⚠</small>' : '') + '</button></div>';
+    if (!s.done) h += '</div>';
     return h;
   }
   const cols = ex => ex.kind === 'weighted' ? '<div class="cols"><span>kg</span><span>reps</span></div>' : ex.kind === 'bodyweight' ? '<div class="cols"><span>reps</span></div>' : '';
 
   function renderSession() {
     const nk = nextKey(), codes = ['c2', 'c7', 'c6', 'c3'];
-    let html = header(session.day, 'home', syncPill()) + '<main><p class="logcode">' + logCode(session.date) + ' · ' + esc(session.day) + ' · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span></p>';
+    let html = header(session.day, 'home', '', '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main>';
     blocks().forEach(b => {
       if (b.eis.length === 1) {
         const ei = b.eis[0], ex = session.exercises[ei];
@@ -1389,6 +1396,31 @@
     if (b.dataset.r === 'go') clearRest();
     else { session.rest.until += Number(b.dataset.r) * 1000; session.rest.total += Number(b.dataset.r); session.rest.alerted = false; save(); renderRest(); }
   });
+
+  // ---------- Swipe a set left to remove it ----------
+  (function () {
+    let row = null, x0 = 0, y0 = 0, dx = 0, horiz = null;
+    const close = except => document.querySelectorAll('.set.swo').forEach(r => { if (r !== except) { r.classList.remove('swo'); r.style.transform = ''; r.parentNode.classList.remove('act'); } });
+    document.addEventListener('touchstart', e => {
+      const tg = e.target && e.target.closest ? e.target : null, r = tg && tg.closest('.set[data-sw]');
+      if (!r || e.touches[0].clientX < 34) { if (!(tg && tg.closest('.rmx'))) close(); row = null; return; }
+      close(r); row = r; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; horiz = null;
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!row) return;
+      const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+      if (horiz === null && Math.hypot(mx, my) > 8) horiz = Math.abs(mx) > Math.abs(my);
+      if (!horiz) return;
+      dx = Math.max(-96, Math.min(0, mx + (row.classList.contains('swo') ? -88 : 0)));
+      row.parentNode.classList.add('act'); row.style.transition = 'none'; row.style.transform = 'translateX(' + dx + 'px)';
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+      if (!row || !horiz) { row = null; return; }
+      row.style.transition = 'transform .15s ease-out';
+      if (dx < -44) { row.classList.add('swo'); row.style.transform = 'translateX(-88px)'; } else { const r = row; r.classList.remove('swo'); r.style.transform = ''; setTimeout(() => r.parentNode && r.parentNode.classList.remove('act'), 160); }
+      row = null;
+    });
+  })();
 
   // ---------- Hold + or − to repeat ----------
   // One step on tap; hold and it repeats, faster the longer you hold. The click that ends a hold is swallowed.
@@ -1679,7 +1711,7 @@
     const unit = k => (k === 'weighted' ? ' kg' : k === 'timed' || k === 'cardio' ? ' s' : ' reps');
     const badge = c => !c ? '<span class="badge same">new</span>' : c.dir === 'up' ? '<span class="badge up">▲ +' + c.pct + '%</span>' : c.dir === 'down' ? '<span class="badge down">▼ ' + c.pct + '%</span>' : '<span class="badge same">= Same</span>';
     const fromLog = view === 'mission';
-    let html = header('Mission report', fromLog ? 'missions' : 'home', '') + '<main><p class="logcode">' + logCode(r.date) + ' · ' + esc(r.day) + '</p>';
+    let html = header('Mission report', fromLog ? 'missions' : 'home', '', '<b>' + logCode(r.date) + '</b> · ' + esc(r.day)) + '<main>';
     html += '<section><h2 class="sec c1"><span class="count">' + esc(fmtDate(r.date)) + '</span>' + esc(r.day) + ' complete</h2>' +
       '<div class="stats"><div class="stat c2"><b>' + fmtN(r.vol) + '</b><span>kg volume</span></div><div class="stat c3"><b>' + r.sets + '</b><span>working sets</span></div>' +
       '<div class="stat c4"><b>' + (r.mins || '–') + '</b><span>minutes</span></div><div class="stat c7"><b>' + (r.away ? 'Away' : cnt('up') + ' ▲') + '</b><span>' + (r.away ? 'progression paused' : 'exercises up') + '</span></div></div></section>';
@@ -1877,6 +1909,13 @@
       const t = session.timer; if (!t) return;
       if (t.paused) { t.start += Date.now() - t.pausedAt; t.paused = false; } else { t.paused = true; t.pausedAt = Date.now(); }
       save(); render();
+    }
+    else if (a === 'rmset') {
+      if (!s || s.done) return;
+      ex.sets.splice(si, 1);
+      if (session.timer && session.timer.ei === ei) session.timer = null;
+      if (session.rest && session.rest.ei === ei) clearRest();
+      save(); render(); toast('Set removed');
     }
     else if (a === 'addset') { const src = ex.sets.filter(x => !x.warm).slice(-1)[0] || {}; ex.sets.push(newSet(ex, { reps: src.reps, weight: src.weight, dur: src.dur, dist: src.dist, incline: src.incline }, false)); save(); render(); }
     else if (a === 'addround') { session.exercises.forEach(x => { if (x.ss === b.dataset.g) { const src = x.sets.slice(-1)[0] || {}; x.sets.push(newSet(x, { reps: src.reps, weight: src.weight, dur: src.dur }, false)); } }); save(); render(); }
