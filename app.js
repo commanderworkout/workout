@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.11';
+  const VERSION = '2.12';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -161,7 +161,8 @@
   function startSession(day, opts) {
     opts = opts || {};
     let exercises;
-    if (opts.away) {
+    if (opts.blank) exercises = [];
+    else if (opts.away) {
       exercises = opts.list.filter(x => x.name).map(x => buildExercise(x.name, 'Away · ' + day, x.row, { from: x.from, dbMax: opts.dbMax }));
     } else {
       exercises = data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => buildExercise(r.exercise, day, r));
@@ -379,7 +380,7 @@
         short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') + '</div>';
     }
     mb += '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>' +
-      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away session</b></button></div>';
+      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away</b></button><button class="c4" data-a="blank"><small>Build</small><b>Custom</b></button></div>';
     html += frame('fm', 'Missions', 'MS', ('0' + n).slice(-2), mb);
     // Systems
     const lm = missionList()[0], w = latest('kg'), alerts = balanceAlerts();
@@ -448,6 +449,59 @@
       bqueue[e.id] = e; save(); closeSheet(); render(); toast('Scan saved'); sync();
     });
   }
+  // A past scan in a floating LCARS panel: read it, edit it, or delete it.
+  function scanOverlay(id, editing) {
+    const all = bodyList(), i = all.findIndex(x => x.id === id), w = all[i];
+    if (!w) return;
+    const prev = i > 0 ? all[i - 1] : null;
+    let body = '';
+    BODY_FIELDS.forEach(([grp, fields]) => {
+      body += '<div class="ov-g">' + grp + '</div>';
+      fields.forEach(([k, label, unit, step]) => {
+        const v = w[k];
+        if (editing) {
+          body += '<div class="ov-r ed"><label class="fk"><input type="checkbox" data-k="' + k + '"' + (v != null ? ' checked' : '') + '><span>' + label + '</span></label>' + miniStepper('o_' + k, v != null ? v : 0, unit, step) + '</div>';
+        } else {
+          const p = prev && prev[k] != null && v != null ? Math.round((v - prev[k]) * 100) / 100 : null;
+          const dp = step < 0.1 ? 2 : 1;
+          body += '<div class="ov-r"><span>' + label + '</span><b>' + (v != null ? Number(v).toFixed(dp) + ' <small>' + unit + '</small>' : '<em>not measured</em>') + '</b>' +
+            '<i class="' + (p == null || p === 0 ? '' : p > 0 ? 'up' : 'dn') + '">' + (p == null ? '' : p === 0 ? '=' : (p > 0 ? '+' : '−') + Math.abs(p).toFixed(dp)) + '</i></div>';
+        }
+      });
+    });
+    if (editing) body += '<div class="ov-g">Date</div><input class="field" type="date" id="odate" value="' + esc(w.date) + '">';
+    const foot = editing
+      ? '<div class="ov-f"><button class="pillbtn c1" data-o="save"><span class="lbl">Save</span></button><button class="pillbtn c4" data-o="cancel"><span class="lbl">Cancel</span></button></div>'
+      : '<div class="ov-f"><button class="pillbtn c3" data-o="edit"><span class="lbl">Edit</span></button><button class="pillbtn c5" data-o="del"><span class="lbl">Delete</span></button></div>';
+    const sub = fmtDay(w.date) + (w.time ? ' · ' + esc(w.time) : '') + (prev && !editing ? '<br><span class="ov-vs">Change vs ' + fmtDate(prev.date) + '</span>' : '');
+    closeSheet();
+    const bg = document.createElement('div'); bg.className = 'ov-bg'; bg.id = 'sheet';
+    bg.innerHTML = '<div class="ov">' + frame('fs', editing ? 'Edit scan' : 'Scan', 'SC', ('0' + (i + 1)).slice(-2),
+      '<div class="ov-h">' + sub + '</div><div class="ov-s">' + body + '</div>' + foot) + '<button class="sx" aria-label="Close">×</button></div>';
+    document.body.appendChild(bg);
+    requestAnimationFrame(() => bg.classList.add('in'));
+    bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); });
+    bg.querySelector('.sx').addEventListener('click', closeSheet);
+    if (editing) {
+      wireSteppers(bg);
+      bg.querySelectorAll('.ov-r input[inputmode]').forEach(inp => inp.addEventListener('input', () => { const c = bg.querySelector('[data-k="' + inp.id.slice(2) + '"]'); if (c) c.checked = true; }));
+    }
+    bg.querySelectorAll('[data-o]').forEach(btn => btn.addEventListener('click', () => {
+      const o = btn.dataset.o;
+      if (o === 'edit') scanOverlay(id, true);
+      else if (o === 'cancel') scanOverlay(id, false);
+      else if (o === 'del') confirmSheet('Delete the scan from ' + fmtDate(w.date) + '?', () => { bqueue[id] = Object.assign({}, w, { deleted: true }); data.body = (data.body || []).filter(x => x.id !== id); saveData(); save(); render(); sync(); }, 'Delete');
+      else if (o === 'save') {
+        const e = Object.assign({}, w, { date: bg.querySelector('#odate').value || w.date });
+        BODY_FIELDS.forEach(([, fields]) => fields.forEach(([k]) => {
+          const on = bg.querySelector('[data-k="' + k + '"]').checked, v = num(bg.querySelector('#o_' + k).value);
+          e[k] = on && v > 0 ? Math.round(v * 100) / 100 : null;
+        }));
+        if (e.kg == null && e.muscle == null && e.fatpct == null) { toast('Keep at least one value'); return; }
+        bqueue[id] = e; save(); render(); toast('Scan updated'); sync(); scanOverlay(id, false);
+      }
+    }));
+  }
   function bodyFigure(L, al) {
     const warn = {}; (al || []).forEach(a => { warn[a.key] = a.level === 'red' ? '#ff6f5e' : '#ffcc66'; });
     const v = k => (L[k] ? L[k].v.toFixed(2) + ' KG' : '–');
@@ -504,8 +558,8 @@
     html += frame('ff', 'Fuel reserves', 'FR', L.fatpct ? Math.round(L.fatpct.v) + '%' : '–', fuel);
     // Sensor log: trends and the scan list
     html += frame('fs', 'Sensor log', 'SL', ('0' + list.length).slice(-2), metricChart() +
-      '<div class="sysl scans">' + (list.slice().reverse().slice(0, 30).map(w => '<div class="wrow"><span>' + fmtDate(w.date) + '</span><b>' + [w.kg != null ? Number(w.kg).toFixed(1) + ' kg' : '', w.muscle != null ? 'muscle ' + Number(w.muscle).toFixed(1) : '', w.fatpct != null ? Number(w.fatpct).toFixed(1) + '% fat' : ''].filter(Boolean).join(' · ') +
-      '</b><button class="x" data-a="delscan" data-id="' + esc(w.id) + '">×</button></div>').join('') || '<p class="muted">No scans yet.</p>') + '</div>');
+      '<div class="sysl scans">' + (list.slice().reverse().slice(0, 30).map(w => '<button class="wrow" data-a="scanview" data-id="' + esc(w.id) + '"><span>' + fmtDate(w.date) + '</span><b>' + [w.kg != null ? Number(w.kg).toFixed(1) + ' kg' : '', w.muscle != null ? 'muscle ' + Number(w.muscle).toFixed(1) : '', w.fatpct != null ? Number(w.fatpct).toFixed(1) + '% fat' : ''].filter(Boolean).join(' · ') +
+      '</b><i class="go">›</i></button>').join('') || '<p class="muted">No scans yet.</p>') + '</div>');
     html += '</main>';
     $app.innerHTML = html;
   }
@@ -711,7 +765,7 @@
     let lg = '';
     if (!weeks.length) lg += '<p class="muted">No missions in the last 8 weeks. Tap Setup, then Reload plan, if you expected some.</p>';
     weeks.forEach(w => {
-      lg += '<div class="wk2"><span>Week of ' + fmtDate(w.k) + '</span><span>' + w.items.length + (w.items.length === 1 ? ' mission' : ' missions') + '</span></div>';
+      lg += (w.k < weekStart() ? '<button class="wk2 wkb" data-a="wkdeb" data-w="' + w.k + '">' : '<div class="wk2">') + '<span>Week of ' + fmtDate(w.k) + '</span><span>' + w.items.length + (w.items.length === 1 ? ' mission' : ' missions') + (w.k < weekStart() ? ' ▸</span></button>' : '</span></div>');
       w.items.forEach(m => {
         const st = missionStats(m), d = parseD(m.date), col = dayColour(m.day);
         lg += '<button class="wo" data-a="mission" data-k="' + esc(m.date + '|' + m.time + '|' + m.day) + '"><span class="dt"><small>' + d.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase() + '</small><b>' + d.getDate() + '</b></span>' +
@@ -985,7 +1039,7 @@
     const mainDone = new Set(ms.map(m => m.day).filter(d => MAIN.includes(d))), missing = MAIN.filter(d => !mainDone.has(d));
     const isFull = isFullWeek(wk, workouts().filter(s => weekStart(s.date) === wk));
     const n = ms.length;
-    let html = header('Weekly debrief', 'home', '', '<b>Debrief ' + logCode(wk).slice(4) + '</b><br>' + fmtDate(wk) + ' to ' + fmtDate(today(end))) + '<main>';
+    let html = header('Weekly debrief', debriefBack, '', '<b>Debrief ' + logCode(wk).slice(4) + '</b><br>' + fmtDate(wk) + ' to ' + fmtDate(today(end))) + '<main>';
     html += '<section><h2 class="sec c3"><span class="count">' + n + (n === 1 ? ' mission' : ' missions') + '</span>Week of ' + fmtDate(wk) + '</h2><div class="wkrow" style="margin-top:0">' +
       (() => { const w = weekLists(wk); return rankHtml(w.list, w.cardio, isFull); })() + '<span class="wkt">' + (n >= 2 ? 'Streak kept' : 'Streak broken') + '</span><span class="wks">' +
       (isFull ? 'Full week' : wk >= cutoverWeek() ? 'Not a full week · ' + missing.join(', ') + ' missing' : 'Not a full week') + '</span></div></section>';
@@ -1016,7 +1070,7 @@
       bal.map(a => '<p class="balert ' + a.level + '">Balance alert · ' + a.weak + ' ' + a.part + ' ' + a.pct + '% below the other side</p>').join('') + '</section></main>';
     $app.innerHTML = html;
   }
-  let debriefWeek = '';
+  let debriefWeek = '', debriefBack = 'home';
 
   // ---------- Full weeks ----------
   // From the first week with a current main day name, a full week needs every main day.
@@ -1358,6 +1412,7 @@
         html += '<div class="row"><button class="ghost" data-a="addround" data-g="' + esc(L) + '">+ Round</button></div></section>';
       }
     });
+    if (!session.exercises.length) html += '<section><p class="muted" style="margin:4px 4px 10px">An empty mission. Add exercises one at a time, by muscle group or by name, and log them as you go.</p></section>';
     html += '<section><button class="pillbtn c4" data-a="addex"><span class="lbl">Add exercise</span></button></section></main>';
     html += '<div class="foot"><button class="pillbtn c1 big" data-a="finish"><span class="lbl">Complete mission</span></button></div>';
     $app.innerHTML = html;
@@ -1861,6 +1916,15 @@
     else if (a === 'away') { awayPick.day = nextUp() || awayPick.day; view = 'away'; render(); window.scrollTo(0, 0); }
     else if (a === 'aday') { awayPick.day = b.dataset.day; render(); }
     else if (a === 'aedit') awayEditSheet(b.dataset.k, !!b.dataset.added);
+    else if (a === 'blank') {
+      if (session) { toast('Finish the mission in progress first'); return; }
+      const bg = sheet('<h3>Custom mission</h3><p class="muted" style="margin:0 0 10px">Name it, or keep the default.</p><input id="mname" class="field" value="Custom" maxlength="40" autocomplete="off"><div class="pair" style="margin-top:14px"><button class="pillbtn c1" id="mgo"><span class="lbl">Engage</span></button><button class="pillbtn c4" id="mno"><span class="lbl">Cancel</span></button></div>');
+      const inp = bg.querySelector('#mname'); inp.focus(); inp.select();
+      const go = () => { const nm = inp.value.trim() || 'Custom'; closeSheet(); engage(nm, { blank: true }); };
+      bg.querySelector('#mgo').addEventListener('click', go);
+      bg.querySelector('#mno').addEventListener('click', closeSheet);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    }
     else if (a === 'aadd') pickExercise('Add to ' + awayPick.day, name => { const e = awayEdits(); if (!e.add.includes(name)) e.add.push(name); saveAwayEdits(); render(); }, { skip: awayList().map(x => x.name).filter(Boolean), gear: cfg.gear });
     else if (a === 'agear') { const g = b.dataset.g; cfg.gear = cfg.gear.includes(g) ? cfg.gear.filter(x => x !== g) : cfg.gear.concat(g); store.set('cfg', cfg); render(); }
     else if (a === 'awayengage') {
@@ -1886,13 +1950,15 @@
     else if (a === 'run') runSheet();
     else if (a === 'exrange') { exhRange = b.dataset.rg; render(); }
     else if (a === 'histback') { view = histBack === 'exhist' ? 'home' : histBack; render(); if (view === 'session' && session) {} }
-    else if (a === 'debrief') { store.set('debriefSeen', prevWeekStart()); debriefWeek = prevWeekStart(); view = 'debrief'; render(); window.scrollTo(0, 0); }
+    else if (a === 'debrief') { store.set('debriefSeen', prevWeekStart()); debriefWeek = prevWeekStart(); debriefBack = 'home'; view = 'debrief'; render(); window.scrollTo(0, 0); }
+    else if (a === 'wkdeb') { debriefWeek = b.dataset.w; debriefBack = 'missions'; view = 'debrief'; render(); window.scrollTo(0, 0); }
     else if (a === 'logweight') weightSheet();
     else if (a === 'bmetric') { bioMetric = b.dataset.m; render(); }
     else if (a === 'brange') { bioRange = b.dataset.rg; render(); }
     else if (a === 'editex') editExerciseSheet(b.dataset.n);
     else if (a === 'missions') { view = 'missions'; yearAnim = yearOpen; render(); window.scrollTo(0, 0); }
     else if (a === 'mission') { const m = missionList().find(x => x.date + '|' + x.time + '|' + x.day === b.dataset.k); if (m) { openMission = reportFromMission(m); view = 'mission'; render(); window.scrollTo(0, 0); } }
+    else if (a === 'scanview') scanOverlay(b.dataset.id, false);
     else if (a === 'delscan') { const id = b.dataset.id, w = bodyList().find(x => x.id === id); confirmSheet('Delete the scan from ' + (w ? fmtDate(w.date) : 'this day') + '?', () => { bqueue[id] = Object.assign({}, w, { deleted: true }); data.body = (data.body || []).filter(x => x.id !== id); saveData(); save(); render(); sync(); }, 'Delete'); }
     else if (a === 'inc' || a === 'dec') {
       const step = Number(b.dataset.step) * (a === 'inc' ? 1 : -1);
