@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.13';
+  const VERSION = '2.14';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -161,9 +161,38 @@
   // ---------- Drafts: a planned mission you can edit before engaging ----------
   const drafts = () => store.get('drafts', {});
   const planSig = day => JSON.stringify(data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => { try { return Plan.planExercise(r.exercise, day, data, r, today()).sets; } catch (e) { return []; } }));
+  const CUSTOM = '§custom';
   function parkDraft() {
-    const d = drafts(); d[session.day] = { exercises: session.exercises, made: session.made, sig: session.sig }; store.set('drafts', d);
+    const d = drafts();
+    if (session.custom) {
+      const keep = session.exercises.length;
+      if (keep) d[CUSTOM] = { name: session.day, exercises: session.exercises, made: session.made }; else delete d[CUSTOM];
+      store.set('drafts', d); session = null; save();
+      if (keep) setTimeout(() => {
+        const bg = sheet('<h3>Keep this custom mission for later?</h3><div class="pair"><button class="pillbtn c3" id="yes"><span class="lbl">Keep</span></button><button class="pillbtn c5" id="no"><span class="lbl">Discard</span></button></div>');
+        bg.querySelector('#yes').addEventListener('click', () => { closeSheet(); render(); });
+        bg.querySelector('#no').addEventListener('click', () => { closeSheet(); dropDraft(CUSTOM); render(); toast('Custom mission discarded'); });
+      }, 30);
+      return;
+    }
+    d[session.day] = { exercises: session.exercises, made: session.made, sig: session.sig }; store.set('drafts', d);
     session = null; save();
+  }
+  function openCustom(name) {
+    const d = drafts()[CUSTOM];
+    session = { id: uid(), day: d ? d.name : name, draft: true, custom: true, made: d ? d.made : today(), date: today(), started: new Date().toISOString(), exercises: d ? d.exercises : [], rest: null, timer: null };
+    save(); view = 'session'; render(); window.scrollTo(0, 0);
+  }
+  function engageCustom() {
+    Sound.engage();
+    const o = document.createElement('div'); o.className = 'engaging';
+    o.innerHTML = '<div class="sweepbar"></div><div class="eng-t">Engaging</div><div class="eng-d">' + esc(session.day) + '</div>';
+    document.body.appendChild(o);
+    setTimeout(() => {
+      session.draft = false; session.custom = false; session.date = today(); session.started = new Date().toISOString();
+      session.exercises.forEach(ex => ex.sets.forEach(s => { s.done = false; }));
+      dropDraft(CUSTOM); save(); render(); window.scrollTo(0, 0); setTimeout(() => o.remove(), 250);
+    }, 950);
   }
   function openDraft(day) {
     const d = drafts()[day];
@@ -416,7 +445,7 @@
         short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') + '</div>';
     }
     mb += '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>' +
-      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away</b></button><button class="c4" data-a="blank"><small>Build</small><b>Custom</b></button></div>';
+      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away</b></button><button class="c4" data-a="blank"><small>' + (drafts()[CUSTOM] ? 'Resume' : 'Build') + '</small><b>' + (drafts()[CUSTOM] ? esc(drafts()[CUSTOM].name) : 'Custom') + '</b></button></div>';
     html += frame('fm', 'Missions', 'MS', ('0' + n).slice(-2), mb);
     // Systems
     const lm = missionList()[0], w = latest('kg'), alerts = balanceAlerts();
@@ -1422,7 +1451,7 @@
   function renderSession() {
     const nk = nextKey(), codes = ['c2', 'c7', 'c6', 'c3'];
     const dr = session.draft;
-    let html = header(session.day, 'home', '', dr ? '<b class="dtag">Draft</b> · planned ' + fmtDay(session.made) + '<br><span style="color:var(--muted)">Edits save as you go. Engage from Home to start.</span>' : '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main' + (dr ? ' class="draftm"' : '') + '>';
+    let html = header(session.day, 'home', '', dr ? (session.custom ? '<b class="dtag">Planning</b> · custom mission<br><span style="color:var(--muted)">Add exercises, then Engage. The clock starts then.</span>' : '<b class="dtag">Draft</b> · planned ' + fmtDay(session.made) + '<br><span style="color:var(--muted)">Edits save as you go. Engage from Home to start.</span>') : '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main' + (dr ? ' class="draftm"' : '') + '>';
     blocks().forEach(b => {
       if (b.eis.length === 1) {
         const ei = b.eis[0], ex = session.exercises[ei];
@@ -1451,7 +1480,8 @@
     });
     if (!session.exercises.length) html += '<section><p class="muted" style="margin:4px 4px 10px">An empty mission. Add exercises one at a time, by muscle group or by name, and log them as you go.</p></section>';
     html += '<section><button class="pillbtn c4" data-a="addex"><span class="lbl">Add exercise</span></button></section></main>';
-    html += dr ? '<div class="foot two"><button class="pillbtn c3 big" data-a="home"><span class="lbl">Save draft</span></button><button class="pillbtn c4 big" data-a="dreset"><span class="lbl">Reset</span></button></div>'
+    html += dr && session.custom ? '<div class="foot two"><button class="pillbtn c1 big" data-a="cengage"' + (session.exercises.length ? '' : ' disabled') + '><span class="lbl">Engage</span></button><button class="pillbtn c4 big" data-a="cdiscard"><span class="lbl">Discard</span></button></div>'
+      : dr ? '<div class="foot two"><button class="pillbtn c3 big" data-a="home"><span class="lbl">Save draft</span></button><button class="pillbtn c4 big" data-a="dreset"><span class="lbl">Reset</span></button></div>'
       : '<div class="foot"><button class="pillbtn c1 big" data-a="finish"><span class="lbl">Complete mission</span></button></div>';
     $app.innerHTML = html;
   }
@@ -1949,6 +1979,8 @@
     else if (a === 'report') { view = 'report'; render(); window.scrollTo(0, 0); }
     else if (a === 'pick') { if (session) { toast('Finish ' + session.day + ' first'); return; } pickDay = b.dataset.day; render(); }
     else if (a === 'brief') { briefOpen = !briefOpen; render(); }
+    else if (a === 'cengage') { if (session && session.custom && session.exercises.length) engageCustom(); }
+    else if (a === 'cdiscard') confirmSheet('Discard this custom mission?', () => { session = null; save(); dropDraft(CUSTOM); view = 'home'; render(); }, 'Discard');
     else if (a === 'dedit') { if (session) { toast('Finish ' + session.day + ' first'); return; } openDraft(b.dataset.day); }
     else if (a === 'dreset') { const day = session && session.draft ? session.day : b.dataset.day; confirmSheet('Throw away your edits to ' + day + ' and go back to the proposal?', () => { if (session && session.draft) { session = null; save(); } dropDraft(day); view = 'home'; render(); toast('Back to the proposal'); }, 'Reset'); }
     else if (a === 'engage' || a === 'start') {
@@ -1961,9 +1993,10 @@
     else if (a === 'aedit') awayEditSheet(b.dataset.k, !!b.dataset.added);
     else if (a === 'blank') {
       if (session) { toast('Finish the mission in progress first'); return; }
-      const bg = sheet('<h3>Custom mission</h3><p class="muted" style="margin:0 0 10px">Name it, or keep the default.</p><input id="mname" class="field" value="Custom" maxlength="40" autocomplete="off"><div class="pair" style="margin-top:14px"><button class="pillbtn c1" id="mgo"><span class="lbl">Engage</span></button><button class="pillbtn c4" id="mno"><span class="lbl">Cancel</span></button></div>');
+      if (drafts()[CUSTOM]) { openCustom(); return; }
+      const bg = sheet('<h3>Custom mission</h3><p class="muted" style="margin:0 0 10px">Name it, or keep the default.</p><input id="mname" class="field" value="Custom" maxlength="40" autocomplete="off"><div class="pair" style="margin-top:14px"><button class="pillbtn c1" id="mgo"><span class="lbl">Plan it</span></button><button class="pillbtn c4" id="mno"><span class="lbl">Cancel</span></button></div>');
       const inp = bg.querySelector('#mname'); inp.focus(); inp.select();
-      const go = () => { const nm = inp.value.trim() || 'Custom'; closeSheet(); engage(nm, { blank: true }); };
+      const go = () => { const nm = inp.value.trim() || 'Custom'; closeSheet(); openCustom(nm); };
       bg.querySelector('#mgo').addEventListener('click', go);
       bg.querySelector('#mno').addEventListener('click', closeSheet);
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
