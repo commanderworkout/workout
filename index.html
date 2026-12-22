@@ -169,7 +169,7 @@ body.redalert .rail i{background:var(--c5)!important}
 .set .n.code{width:34px;height:26px;border-radius:13px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#000!important}
 .check small.fl{color:var(--c5);font-size:12px}
 .tbtn{flex:1;height:46px;border-radius:23px;background:#000;border:1px solid var(--line);color:var(--c7);font-weight:700;font-size:18px;letter-spacing:.06em;text-transform:uppercase;display:flex;align-items:center;justify-content:center;gap:8px}
-.tbtn .tri{width:0;height:0;border-left:11px solid var(--c7);border-top:7px solid transparent;border-bottom:7px solid transparent}
+.tbtn.tgo{flex:0 0 58px}.tbtn .tri{width:0;height:0;border-left:11px solid var(--c7);border-top:7px solid transparent;border-bottom:7px solid transparent}
 .trun{flex:1;position:relative;height:46px;border-radius:23px;background:#000;border:1.5px solid var(--c1);overflow:hidden;display:flex;align-items:center;padding:0 6px 0 16px;gap:8px}
 .trun .fill{position:absolute;left:0;top:0;bottom:0;background:var(--c1);opacity:.22}
 .trun b{position:relative;font-size:26px;color:var(--c1);letter-spacing:.04em;flex:1}
@@ -405,6 +405,17 @@ html,body,button,input{touch-action:manipulation}
 .lf .strip>button small{font-size:9px;letter-spacing:.1em;opacity:.75}
 .lf .strip .done{background:var(--panel2);color:var(--muted)}.lf .strip .done small{color:var(--c7);opacity:1}
 .lf .strip .nx{background:var(--c1)}
+.lf .strip>button.sel,.lf .big .sb1.sel,.rp .pillbtn.sel{box-shadow:inset 0 0 0 3px #000,inset 0 0 0 5px #fff}
+.lf .brief{display:flex;justify-content:space-between;align-items:baseline;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 2px 8px;margin-top:6px;font-family:inherit;color:var(--muted);font-size:13px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.lf .brief .k{color:var(--c2);font-weight:700;letter-spacing:.12em;white-space:nowrap}.lf .brief>span:last-child{white-space:nowrap}.lf .brief:active{opacity:.6}
+.lf .bl{padding:4px 0 6px}
+.dtag{font-style:normal;color:#000;background:var(--c3);border-radius:8px;padding:1px 7px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin-left:4px}header .dtag{margin-left:0}
+.dmoved{margin:8px 2px 2px;font-size:13px;color:var(--c1);line-height:1.35}
+.lf .bact{display:flex;gap:4px;margin:8px 0 4px}.lf .bact button{flex:1;height:40px;border:0;border-radius:20px;color:#000;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-family:inherit}
+.lf .bact .c3{background:var(--c3)}.lf .bact .c4{background:var(--c4)}
+.draftm .check,.draftm .tbtn.tgo{display:none}
+.foot.two{display:flex;gap:8px}.foot.two .pillbtn{flex:1}.lf .blr{display:flex;align-items:baseline;gap:10px;padding:6px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.lf .blr i{flex:0 0 18px;font-style:normal;color:var(--c2);font-weight:700;font-size:12px}.lf .blr span{flex:1;min-width:0}.lf .blr b{color:var(--muted);font-weight:400;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .lf .strip .end{flex:none;width:22px;background:var(--c1);border-radius:0 22px 22px 0}
 .lf .big{display:flex;gap:4px;height:92px}
 .lf .big .gl{flex:1;background:var(--c1);border-radius:0 46px 46px 0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 12px 0 18px;color:#000;text-transform:uppercase;text-align:left}

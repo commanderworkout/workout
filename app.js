@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.12';
+  const VERSION = '2.13';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -158,6 +158,20 @@
       dur: t.dur || 0, dist: t.dist || 0, incline: t.incline || 0, load: ex.load };
   }
 
+  // ---------- Drafts: a planned mission you can edit before engaging ----------
+  const drafts = () => store.get('drafts', {});
+  const planSig = day => JSON.stringify(data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => { try { return Plan.planExercise(r.exercise, day, data, r, today()).sets; } catch (e) { return []; } }));
+  function parkDraft() {
+    const d = drafts(); d[session.day] = { exercises: session.exercises, made: session.made, sig: session.sig }; store.set('drafts', d);
+    session = null; save();
+  }
+  function openDraft(day) {
+    const d = drafts()[day];
+    const exercises = d ? d.exercises : data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => buildExercise(r.exercise, day, r));
+    session = { id: uid(), day, draft: true, made: d ? d.made : today(), sig: d ? d.sig : planSig(day), date: today(), started: new Date().toISOString(), exercises, rest: null, timer: null };
+    save(); view = 'session'; render(); window.scrollTo(0, 0);
+  }
+  function dropDraft(day) { const d = drafts(); delete d[day]; store.set('drafts', d); }
   function startSession(day, opts) {
     opts = opts || {};
     let exercises;
@@ -165,7 +179,10 @@
     else if (opts.away) {
       exercises = opts.list.filter(x => x.name).map(x => buildExercise(x.name, 'Away · ' + day, x.row, { from: x.from, dbMax: opts.dbMax }));
     } else {
-      exercises = data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => buildExercise(r.exercise, day, r));
+      const dr = drafts()[day];
+      exercises = dr ? dr.exercises.map(ex => Object.assign({}, ex, { sets: ex.sets.map(s => Object.assign({}, s, { id: uid(), done: false })) }))
+        : data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => buildExercise(r.exercise, day, r));
+      if (dr) dropDraft(day);
     }
     session = { id: uid(), day: opts.away ? 'Away · ' + day : day, away: !!opts.away, date: today(), started: new Date().toISOString(), exercises, rest: null, timer: null };
     save(); view = 'session'; render(); window.scrollTo(0, 0);
@@ -296,6 +313,7 @@
   }
 
   function render() {
+    if (session && session.draft && view !== 'session') parkDraft();
     if (data && data.routine && data.routine.length) { const d = routineDays().filter(x => !isShort(x) && !isBonus(x)); if (d.length) MAIN = d; }
     updatePill();
     if (view === 'settings') renderSettings();
@@ -315,7 +333,7 @@
 
   // ---------- Home ----------
   function dayButton(d, cls, meta, tag) {
-    return '<button class="pillbtn ' + cls + '" data-a="start" data-day="' + esc(d) + '"><span class="lbl">' + esc(d) + '</span>' +
+    return '<button class="pillbtn ' + cls + (d === pickDay ? ' sel' : '') + '" data-a="pick" data-day="' + esc(d) + '"><span class="lbl">' + esc(d) + '</span>' +
       '<span class="meta">' + esc(meta) + '</span>' + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</button>';
   }
   function estMinutes(day) {
@@ -324,7 +342,7 @@
     return Math.round(sets * (0.75 + (data.settings.rest || 60) / 60) / 5) * 5;
   }
 
-  let shortOpen = false;
+  let shortOpen = false, pickDay = null, briefOpen = false;
   function renderHome() {
     const gear = '<button class="gear" data-a="settings">Setup</button>';
     if (!data) {
@@ -362,18 +380,36 @@
     // Missions
     const main = days.filter(d => !isShort(d) && !isBonus(d)), bonus = days.filter(isBonus), short = days.filter(isShort);
     const ab = d => d.split(' ').map(w => w[0]).join('').toUpperCase();
+    if (pickDay && !days.includes(pickDay)) pickDay = null;
+    const sel = pickDay || next;
     let mb = '<div class="strip">' + main.map((d, i) => {
       const ld = lastDoneOf(d), cls = doneWk[d] ? 'done' : d === next ? 'nx' : ['c7', 'c4', 'c6', 'c2'][i % 4];
       const sub = doneWk[d] ? '✓ ' + fmtDay(doneWk[d]).split(' ')[0] : d === next ? 'Next' : ld ? fmtDate(ld) : 'new';
-      return '<button class="' + cls + '" data-a="start" data-day="' + esc(d) + '" aria-label="' + esc(d) + '"><small>' + esc(sub) + '</small>' + esc(ab(d)) + '</button>';
+      return '<button class="' + cls + (!session && d === sel ? ' sel' : '') + '" data-a="pick" data-day="' + esc(d) + '" aria-label="' + esc(d) + '"><small>' + esc(sub) + '</small>' + esc(ab(d)) + '</button>';
     }).join('') + '<span class="end"></span></div>';
     const engage = session
       ? '<button class="gl" data-a="resume"><b>Continue</b><span>' + esc(session.day) + ' · in progress</span></button>'
-      : next ? '<button class="gl" data-a="engage" data-day="' + esc(next) + '"><b>Engage</b><span>' + esc(next) + ' · ' + data.routine.filter(r => r.day === next).length + ' ex · ~' + estMinutes(next) + ' min</span></button>'
+      : sel ? '<button class="gl" data-a="engage" data-day="' + esc(sel) + '"><b>Engage</b><span>' + esc(sel) + ' · ' + data.routine.filter(r => r.day === sel).length + ' ex · ~' + estMinutes(sel) + ' min</span></button>'
       : '<button class="gl" data-a="away"><b>Engage</b><span>Build a session</span></button>';
-    const side = (bonus.length ? '<button class="sb1" data-a="start" data-day="' + esc(bonus[0]) + '"' + (doneWk[bonus[0]] ? ' style="background:var(--panel2);color:var(--muted)"' : '') + '>' + (doneWk[bonus[0]] ? '✓ ' : '') + 'Bonus</button>' : '') +
+    const side = (bonus.length ? '<button class="sb1' + (!session && sel === bonus[0] ? ' sel' : '') + '" data-a="pick" data-day="' + esc(bonus[0]) + '"' + (doneWk[bonus[0]] ? ' style="background:var(--panel2);color:var(--muted)"' : '') + '>' + (doneWk[bonus[0]] ? '✓ ' : '') + 'Bonus</button>' : '') +
       (short.length ? '<button class="sb2' + (shortOpen ? ' on' : '') + '" data-a="shortweek">Reduced</button>' : '');
     mb += '<div class="big">' + (side ? '<div class="side">' + side + '</div>' : '') + engage + '</div>';
+    if (!session && sel) {
+      const rows = data.routine.filter(r => r.day === sel).sort((a, b) => a.order - b.order), dft = drafts()[sel];
+      const items = dft ? dft.exercises.map(ex => ({ name: ex.name, ss: ex.ss, kind: ex.kind, sets: ex.sets }))
+        : rows.map(r => { let pl; try { pl = Plan.planExercise(r.exercise, sel, data, r, today()); } catch (e) { pl = null; } return { name: r.exercise, ss: r.superset, kind: (pl && pl.kind) || kindFor(r.exercise), sets: (pl && pl.sets) || [] }; });
+      const moved = dft && dft.sig !== planSig(sel);
+      mb += '<button class="brief' + (briefOpen ? ' on' : '') + '" data-a="brief"><span class="k">Briefing' + (dft ? ' <em class="dtag">Draft</em>' : '') + '</span><span>' + items.length + ' exercises ' + (briefOpen ? '▾' : '▸') + '</span></button>';
+      if (briefOpen) mb += (moved ? '<p class="dmoved">The plan has moved since you drafted this on ' + fmtDay(dft.made) + '. Keep yours, or reset to see the new proposal.</p>' : '') + '<div class="bl">' + items.map((r, i) => {
+        const ps = r.sets.filter(x => !x.warm), kind = r.kind;
+        const same = f => ps.every(x => x[f] === ps[0][f]);
+        const nums = f => same(f) ? String(ps[0][f]) : ps.map(x => x[f]).join('/');
+        const what = !ps.length ? '' : kind === 'timed' ? (same('dur') ? ps.length + ' × ' + ps[0].dur + 's' : nums('dur') + ' s')
+          : kind === 'cardio' ? Math.round((ps[0].dur || 0) / 60) + ' min'
+          : (same('reps') ? ps.length + ' × ' + ps[0].reps : nums('reps')) + (ps.some(x => x.weight) ? ' @ ' + nums('weight') + ' kg' : '');
+        return '<div class="blr"><i>' + (r.ss ? esc(r.ss) : i + 1) + '</i><span>' + esc(r.name) + '</span><b>' + what + '</b></div>';
+      }).join('') + '</div><div class="bact"><button class="c3" data-a="dedit" data-day="' + esc(sel) + '">' + (dft ? 'Edit draft' : 'Edit plan') + '</button>' + (dft ? '<button class="c4" data-a="dreset" data-day="' + esc(sel) + '">Reset to proposal</button>' : '') + '</div>';
+    }
     if (short.length && shortOpen) {
       const sd = short.filter(d => doneWk[d]);
       mb += '<div class="rp"><div class="rp-h"><span class="k">Reduced protocol</span><span class="chev">' + (sd.length ? sd.map(d => esc(d) + ' done ' + fmtDay(doneWk[d]).split(' ')[0]).join(' · ') : 'Standing by') + ' ▾</span></div>' +
@@ -1373,7 +1409,7 @@
         const el = timerElapsed(t), left = Math.max(0, s.dur - el);
         h += '<div class="trun"><span class="fill" id="tfill" style="width:' + Math.min(100, el / s.dur * 100) + '%"></span><b id="tleft">' + mmss(left) + '</b><small>of ' + mmss(s.dur) + '</small>' +
           '<button class="mini" data-a="tpause">' + (t.paused ? 'Go' : 'Pause') + '</button></div>';
-      } else h += '<button class="tbtn" data-a="tstart" data-e="' + ei + '" data-s="' + si + '"><span class="tri"></span>Start ' + s.dur + 's</button>';
+      } else h += stepper('dur', s.dur, 's', 5, ei, si) + '<button class="tbtn tgo" data-a="tstart" data-e="' + ei + '" data-s="' + si + '" aria-label="Start"><span class="tri"></span></button>';
     } else if (ex.kind === 'timed') h += stepper('dur', s.dur, 's', 5, ei, si);
     else if (ex.kind === 'cardio') h += stepper('dur', Math.round(s.dur / 60), 'min', 1, ei, si) + stepper('dist', s.dist, 'm', 50, ei, si) + stepper('incline', s.incline, '%', 0.5, ei, si);
     else { if (ex.kind === 'weighted') h += stepper('weight', s.weight, 'kg', ex.step, ei, si); h += stepper('reps', s.reps, 'reps', 1, ei, si); }
@@ -1385,7 +1421,8 @@
 
   function renderSession() {
     const nk = nextKey(), codes = ['c2', 'c7', 'c6', 'c3'];
-    let html = header(session.day, 'home', '', '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main>';
+    const dr = session.draft;
+    let html = header(session.day, 'home', '', dr ? '<b class="dtag">Draft</b> · planned ' + fmtDay(session.made) + '<br><span style="color:var(--muted)">Edits save as you go. Engage from Home to start.</span>' : '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main' + (dr ? ' class="draftm"' : '') + '>';
     blocks().forEach(b => {
       if (b.eis.length === 1) {
         const ei = b.eis[0], ex = session.exercises[ei];
@@ -1414,7 +1451,8 @@
     });
     if (!session.exercises.length) html += '<section><p class="muted" style="margin:4px 4px 10px">An empty mission. Add exercises one at a time, by muscle group or by name, and log them as you go.</p></section>';
     html += '<section><button class="pillbtn c4" data-a="addex"><span class="lbl">Add exercise</span></button></section></main>';
-    html += '<div class="foot"><button class="pillbtn c1 big" data-a="finish"><span class="lbl">Complete mission</span></button></div>';
+    html += dr ? '<div class="foot two"><button class="pillbtn c3 big" data-a="home"><span class="lbl">Save draft</span></button><button class="pillbtn c4 big" data-a="dreset"><span class="lbl">Reset</span></button></div>'
+      : '<div class="foot"><button class="pillbtn c1 big" data-a="finish"><span class="lbl">Complete mission</span></button></div>';
     $app.innerHTML = html;
   }
 
@@ -1909,7 +1947,12 @@
     else if (a === 'home') { view = view === 'settings' && session ? 'session' : 'home'; render(); window.scrollTo(0, 0); }
     else if (a === 'resume') { view = 'session'; render(); }
     else if (a === 'report') { view = 'report'; render(); window.scrollTo(0, 0); }
+    else if (a === 'pick') { if (session) { toast('Finish ' + session.day + ' first'); return; } pickDay = b.dataset.day; render(); }
+    else if (a === 'brief') { briefOpen = !briefOpen; render(); }
+    else if (a === 'dedit') { if (session) { toast('Finish ' + session.day + ' first'); return; } openDraft(b.dataset.day); }
+    else if (a === 'dreset') { const day = session && session.draft ? session.day : b.dataset.day; confirmSheet('Throw away your edits to ' + day + ' and go back to the proposal?', () => { if (session && session.draft) { session = null; save(); } dropDraft(day); view = 'home'; render(); toast('Back to the proposal'); }, 'Reset'); }
     else if (a === 'engage' || a === 'start') {
+      if (a === 'engage') pickDay = null;
       if (session) { toast('Finish ' + session.day + ' first'); view = 'session'; render(); return; }
       engage(b.dataset.day);
     }
