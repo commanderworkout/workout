@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.14';
+  const VERSION = '2.15';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -237,7 +237,7 @@
       progress.push({ name: ex.name, kind: ex.kind, vol, last: ex.lastVol, cmp });
     });
     const work = sets.filter(s => !s.warm);
-    const vol = work.reduce((a, s) => a + s.reps * s.weight * (s.load || 0), 0);
+    const vol = work.reduce((a, s) => a + setKg(s.reps, s.weight, s.load, kindFor(s.exercise), s.exercise), 0);
     const mins = Math.max(1, Math.round((Date.now() - new Date(session.started).getTime()) / 60000));
     const ids = [], recs = session.away ? [] : liveCommendations();
     session.exercises.forEach(ex => ex.sets.forEach(s => { if (s.done) ids.push(s.id); }));
@@ -343,6 +343,7 @@
 
   function render() {
     if (session && session.draft && view !== 'session') parkDraft();
+    if (view !== 'session') openBlk = {};
     if (data && data.routine && data.routine.length) { const d = routineDays().filter(x => !isShort(x) && !isBonus(x)); if (d.length) MAIN = d; }
     updatePill();
     if (view === 'settings') renderSettings();
@@ -806,10 +807,15 @@
       .filter(m => m.sets.length).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   }
   const kindFor = name => Plan.kindOf(data.exercises[name]);
+  // kg moved by one set: bodyweight sets count the latest scan weight plus anything added.
+  // Hanging pull-ups and chin-ups lift your whole body, so day totals count your latest scan weight for them.
+  const fullBody = name => /^(pull up|chin up|neutral grip pull up)$/i.test(String(name || '').trim());
+  const bodyKg = () => { const bl = data && data.body ? bodyList().filter(w => w.kg) : []; return bl.length ? bl[bl.length - 1].kg : 0; };
+  const setKg = (r, w, load, kind, name) => kind === 'bodyweight' ? (fullBody(name) ? r * (bodyKg() + (w || 0)) : 0) : r * w * (load || 0);
   function missionStats(m) {
     const work = m.sets.filter(x => !x.wu);
     const mins = m.mins || (m.end && m.time && m.end > m.time ? toMin(m.end) - toMin(m.time) : 0);
-    return { sets: work.length, vol: Math.round(work.reduce((a, x) => a + x.r * x.w * (x.load || 0), 0)), mins };
+    return { sets: work.length, vol: Math.round(work.reduce((a, x) => a + setKg(x.r, x.w, x.load, kindFor(x.ex), x.ex), 0)), mins };
   }
   function missionSection() {
     const last = missionList()[0];
@@ -1435,8 +1441,9 @@
     const t = session.timer;
     if (ex.kind === 'timed' && !s.done) {
       if (t && t.ei === ei && t.si === si) {
-        const el = timerElapsed(t), left = Math.max(0, s.dur - el);
-        h += '<div class="trun"><span class="fill" id="tfill" style="width:' + Math.min(100, el / s.dur * 100) + '%"></span><b id="tleft">' + mmss(left) + '</b><small>of ' + mmss(s.dur) + '</small>' +
+        const sw = t.side === 'sw', len = sw ? SWITCH_S : s.dur, el = timerElapsed(t), left = Math.max(0, len - el);
+        const sd = perSide(ex) ? (sw ? '<i class="tsd sw">Switch</i>' : '<i class="tsd">' + ((t.side || 1) === 1 ? 'L' : 'R') + '</i>') : '';
+        h += '<div class="trun' + (sw ? ' tsw' : '') + '"><span class="fill" id="tfill" style="width:' + Math.min(100, el / len * 100) + '%"></span>' + sd + '<b id="tleft">' + mmss(left) + '</b>' + (sw ? '' : '<small>of ' + mmss(s.dur) + '</small>') +
           '<button class="mini" data-a="tpause">' + (t.paused ? 'Go' : 'Pause') + '</button></div>';
       } else h += stepper('dur', s.dur, 's', 5, ei, si) + '<button class="tbtn tgo" data-a="tstart" data-e="' + ei + '" data-s="' + si + '" aria-label="Start"><span class="tri"></span></button>';
     } else if (ex.kind === 'timed') h += stepper('dur', s.dur, 's', 5, ei, si);
@@ -1448,21 +1455,40 @@
   }
   const cols = ex => ex.kind === 'weighted' ? '<div class="cols"><span>kg</span><span>reps</span></div>' : ex.kind === 'bodyweight' ? '<div class="cols"><span>reps</span></div>' : '';
 
+  // ---------- Folding finished exercises ----------
+  let openBlk = {}, foldSeen = null, foldSid = null;
+  const exDone = ex => ex.kind !== 'cardio' && ex.sets.length > 0 && ex.sets.every(s => s.done);
+  function foldLine(ex) {
+    const ms = ex.sets.filter(s => s.done).map(s => ({ r: s.reps, w: s.weight, wu: s.warm, d: s.dur || 0 }));
+    const conv = s => ({ r: s.reps, w: s.weight, d: s.dur, wu: s.warm });
+    const c = ex.lastVol ? Plan.compare(Plan.volume(ex.sets.map(conv), ex.kind, ex.load), ex.lastVol) : null;
+    const badge = !c ? '' : c.dir === 'up' ? '<span class="badge up">▲ +' + c.pct + '%</span>' : c.dir === 'down' ? '<span class="badge down">▼ ' + c.pct + '%</span>' : '<span class="badge same">=</span>';
+    return '<span class="fn">' + esc(ex.name) + '</span><span class="fs">' + esc(setText(ms, ex.kind)) + '</span>' + badge;
+  }
   function renderSession() {
+    if (foldSid !== session.id) { openBlk = {}; foldSeen = null; foldSid = session.id; }
+    const nowFolded = [];
     const nk = nextKey(), codes = ['c2', 'c7', 'c6', 'c3'];
     const dr = session.draft;
     let html = header(session.day, 'home', '', dr ? (session.custom ? '<b class="dtag">Planning</b> · custom mission<br><span style="color:var(--muted)">Add exercises, then Engage. The clock starts then.</span>' : '<b class="dtag">Draft</b> · planned ' + fmtDay(session.made) + '<br><span style="color:var(--muted)">Edits save as you go. Engage from Home to start.</span>') : '<b>' + logCode(session.date) + '</b> · <span id="mclock" class="mclock">T+ ' + missionClock() + '</span>') + '<main' + (dr ? ' class="draftm"' : '') + '>';
     blocks().forEach(b => {
+      const bk = b.eis.length === 1 ? 'e' + b.eis[0] : 's' + b.ss;
+      if (!session.draft && b.eis.every(ei => exDone(session.exercises[ei])) && !openBlk[bk]) {
+        nowFolded.push(bk);
+        html += '<section class="fold" data-blk="' + bk + '"><button data-a="unfold" data-k="' + bk + '">' + (b.eis.length > 1 ? '<span class="fl">' + esc(b.ss) + '</span>' : '') + '<span class="fk">✓</span><span class="fw">' +
+          b.eis.map(ei => '<span class="frow">' + foldLine(session.exercises[ei]) + '</span>').join('') + '</span></button></section>';
+        return;
+      }
       if (b.eis.length === 1) {
         const ei = b.eis[0], ex = session.exercises[ei];
-        html += '<section class="ex k' + (ei % 5) + '"><div class="head"><div class="grow"><h2>' + esc(ex.name) + '</h2>' +
+        html += '<section data-blk="' + bk + '" class="ex k' + (ei % 5) + '"><div class="head"><div class="grow"><h2>' + esc(ex.name) + '</h2>' +
           (ex.last ? '<div class="sub">Last: ' + esc(ex.last) + '</div>' : '') + '<div class="why' + (ex.warn ? ' warnwhy' : '') + '">' + esc(ex.reason) + '</div>' + tags(ex) + '</div>' +
           '<button class="more" data-a="exmenu" data-e="' + ei + '">•••</button></div>' + volumeBox(ex) + cols(ex);
         ex.sets.forEach((s, si) => { html += setRow(ex, ei, si, null, nk); });
         html += '<div class="row"><button class="ghost" data-a="addset" data-e="' + ei + '">+ Set</button>' + (ex.kind === 'weighted' ? '<button class="ghost" data-a="addwarm" data-e="' + ei + '">+ Warm-up</button>' : '') + '</div></section>';
       } else {
         const L = b.ss, three = b.eis.length > 2;
-        html += '<section class="ss"><div class="bar' + (three ? ' circ' : '') + '"><span class="where">' + (three ? 'One station' : 'Same station') + '</span>' + (three ? 'Circuit ' : 'Superset ') + esc(L) + '</div>';
+        html += '<section data-blk="' + bk + '" class="ss"><div class="bar' + (three ? ' circ' : '') + '"><span class="where">' + (three ? 'One station' : 'Same station') + '</span>' + (three ? 'Circuit ' : 'Superset ') + esc(L) + '</div>';
         b.eis.forEach((ei, k) => {
           const ex = session.exercises[ei];
           html += '<div class="exh"><span class="code ' + codes[k % 4] + '">' + esc(L) + (k + 1) + '</span><div class="grow"><h2>' + esc(ex.name) + '</h2>' + (ex.last ? '<div class="sub">Last: ' + esc(ex.last) + '</div>' : '') +
@@ -1484,6 +1510,15 @@
       : dr ? '<div class="foot two"><button class="pillbtn c3 big" data-a="home"><span class="lbl">Save draft</span></button><button class="pillbtn c4 big" data-a="dreset"><span class="lbl">Reset</span></button></div>'
       : '<div class="foot"><button class="pillbtn c1 big" data-a="finish"><span class="lbl">Complete mission</span></button></div>';
     $app.innerHTML = html;
+    // A block that has just folded: bring the next unfinished one into view.
+    const fresh = foldSeen ? nowFolded.filter(k => !foldSeen.includes(k)) : [];
+    foldSeen = nowFolded;
+    if (fresh.length) {
+      const el = $app.querySelector('[data-blk="' + fresh[fresh.length - 1] + '"]');
+      let nx = el && el.nextElementSibling;
+      while (nx && (nx.classList.contains('fold') || !nx.dataset.blk)) nx = nx.nextElementSibling;
+      if (nx) setTimeout(() => nx.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
   }
 
   // ---------- Rest timer and alert mode ----------
@@ -1623,6 +1658,7 @@
   })();
 
   // ---------- Exercise timer ----------
+  const SWITCH_S = 5, perSide = ex => ex && ex.kind === 'timed' && ex.load >= 2;
   function timerElapsed(t) { return (t.paused ? t.pausedAt - t.start : Date.now() - t.start) / 1000; }
   function missionClock() {
     if (!session || !session.started) return '00:00';
@@ -1636,8 +1672,13 @@
       if (!s) { session.timer = null; }
       else {
         const el = timerElapsed(t);
-        if (el >= s.dur && !t.paused) { session.timer = null; Sound.timerEnd(); flash(); completeSet(t.ei, t.si); }
-        else { const a = document.getElementById('tleft'), f = document.getElementById('tfill'); if (a) a.textContent = mmss(s.dur - el); if (f) f.style.width = Math.min(100, el / s.dur * 100) + '%'; }
+        const len = t.side === 'sw' ? SWITCH_S : s.dur;
+        if (el >= len && !t.paused) {
+          if (perSide(ex) && (t.side || 1) === 1) { t.side = 'sw'; t.start = Date.now(); Sound.done(); flash(); save(); render(); }
+          else if (t.side === 'sw') { t.side = 2; t.start = Date.now(); Sound.done(); save(); render(); }
+          else { session.timer = null; Sound.timerEnd(); flash(); completeSet(t.ei, t.si); }
+        }
+        else { const a = document.getElementById('tleft'), f = document.getElementById('tfill'); if (a) a.textContent = mmss(len - el); if (f) f.style.width = Math.min(100, el / len * 100) + '%'; }
       }
     }
     if (session && session.rest && view === 'session') renderRest();
@@ -1979,6 +2020,7 @@
     else if (a === 'report') { view = 'report'; render(); window.scrollTo(0, 0); }
     else if (a === 'pick') { if (session) { toast('Finish ' + session.day + ' first'); return; } pickDay = b.dataset.day; render(); }
     else if (a === 'brief') { briefOpen = !briefOpen; render(); }
+    else if (a === 'unfold') { openBlk[b.dataset.k] = true; render(); }
     else if (a === 'cengage') { if (session && session.custom && session.exercises.length) engageCustom(); }
     else if (a === 'cdiscard') confirmSheet('Discard this custom mission?', () => { session = null; save(); dropDraft(CUSTOM); view = 'home'; render(); }, 'Discard');
     else if (a === 'dedit') { if (session) { toast('Finish ' + session.day + ' first'); return; } openDraft(b.dataset.day); }

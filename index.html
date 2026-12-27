@@ -196,7 +196,18 @@ body.redalert .rail i{background:var(--c5)!important}
 .rest.over{border-color:var(--c5);background:#1a0b09;animation:flashb 1s steps(2,start) 3}
 .rest.over .lab,.rest.over b{color:var(--c5)}.rest.over .r.skip{background:var(--c5)}.rest.over .pb i{background:var(--c5)}
 @keyframes flashb{50%{border-color:#000}}
-main{padding-bottom:70px}
+main{padding-bottom:70px}.trun .tsd{position:relative;font-style:normal;font-weight:800;font-size:13px;color:#000;background:var(--c2);border-radius:10px;padding:2px 8px;margin-right:6px;letter-spacing:.06em}.trun .tsd.sw{background:var(--c1);text-transform:uppercase}.trun.tsw .fill{background:rgba(255,153,0,.35)}
+main section[data-blk]{scroll-margin-top:150px}
+section.fold{padding:0;background:none;margin-bottom:8px}
+section.fold>button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#0e0e11;border:1px solid #1d1d22;border-radius:22px;padding:12px 14px;font-family:inherit;color:inherit;cursor:pointer}
+section.fold>button:active{opacity:.6}
+section.fold .fk{flex:0 0 28px;height:28px;border-radius:14px;background:var(--c7);color:#000;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:15px}
+section.fold .fl{flex:0 0 28px;height:28px;border-radius:14px;background:var(--c2);color:#000;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px}
+section.fold .fw{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+section.fold .frow{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+section.fold .fn{flex:1 1 100%;font-weight:700;font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:var(--c2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+section.fold .fs{color:var(--muted);font-size:13px;flex:1;min-width:0}
+section.fold .badge{font-size:11px;padding:2px 8px}body:has(.foot) main{padding-bottom:calc(env(safe-area-inset-bottom) + 112px)}body:has(.rest) main{padding-bottom:calc(env(safe-area-inset-bottom) + 210px)}
 /* integrity warning */
 .sia{position:relative;display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-top:14px;padding:12px 12px 12px 30px;border-radius:18px;background:#120a09;border:2px solid #5a2a24;overflow:hidden}
 .sia .haz{position:absolute;left:0;top:0;bottom:0;width:18px;background:repeating-linear-gradient(135deg,#5a2a24 0 6px,#000 6px 12px)}

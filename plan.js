@@ -65,11 +65,16 @@
     return Math.round((d(b) - d(a)) / 864e5);
   }
 
-  // Last session to plan from: same day first, then any. Away sessions never move the home routine.
-  function pickSession(sessions, day) {
+  // Last session to plan from: the newest one on any day. The same day wins only when the newer
+  // session's day prescribes a different rep target for this exercise. Away sessions never move the home routine.
+  function pickSession(sessions, day, name, routine) {
     if (!sessions || !sessions.length) return null;
     const usable = sessions.filter(s => s.sets.some(x => !x.wu) && (isAway(day) || !isAway(s.day)));
-    return usable.find(s => s.day === day) || usable[0] || null;
+    const newest = usable[0] || null, same = usable.find(s => s.day === day) || null;
+    if (!newest || !same || newest === same) return newest || same;
+    const tgt = d => { const r = (routine || []).find(x => x.day === d && x.exercise === name); return r ? Number(r.target) || 0 : null; };
+    const a = tgt(day), b = tgt(newest.day);
+    return a != null && b != null && a !== b ? same : newest;
   }
 
   function fit(arr, n) {
@@ -109,7 +114,7 @@
   function planExercise(name, day, data, routineRow, today) {
     const settings = data.settings, info = data.exercises[name] || {};
     const kind = kindOf(info);
-    const sess = pickSession(data.history[name], day);
+    const sess = pickSession(data.history[name], day, name, data.routine);
     const working = sess ? sess.sets.filter(s => !s.wu) : [];
     const r = routineRow || {};
     const n = r.sets || Math.max(working.length, 3);
