@@ -111,6 +111,7 @@
   }
 
   // Returns {kind, target, sets:[{reps, weight, dur, dist, incline}], reason, last, lastVol, warn}
+  const floorOf = t => Math.max(1, Math.floor(t * 0.6 + 0.5));
   function planExercise(name, day, data, routineRow, today) {
     const settings = data.settings, info = data.exercises[name] || {};
     const kind = kindOf(info);
@@ -145,16 +146,19 @@
 
     const flagged = working.some(s => s.flag);
     const hitAll = target && reps.every(x => x >= target);
+    // Rep range: the floor is 60% of the target (10 -> 6, 12 -> 7, 15 -> 9).
+    const floor = target ? floorOf(target) : 0;
+    if (kind === 'weighted' && floor) base.floor = floor;
 
+    // Double progression: every set hits the top, so every set moves up one step and restarts at the floor.
     if (kind === 'weighted' && hitAll && !flagged) {
-      const max = Math.max(...weights);
-      let i = weights.findIndex(w => w < max);
-      let msg;
-      if (i < 0) { i = 0; weights[0] = nextWeight(weights[0], info, settings, data); msg = 'set 1 moves up to ' + weights[0] + ' kg'; }
-      else { weights[i] = max; msg = 'set ' + (i + 1) + ' moves up to ' + max + ' kg'; }
-      reps = reps.map(() => target);
-      return Object.assign(base, { sets: out(), reason: 'All sets hit ' + target + ': ' + msg });
+      const up = nextWeight(Math.max(...weights), info, settings, data);
+      weights = weights.map(() => up);
+      reps = reps.map(() => floor);
+      base.stepUp = true;
+      return Object.assign(base, { sets: out(), reason: 'All sets hit ' + target + ': every set moves up to ' + up + ' kg. At least ' + floor + ', more if you can, up to ' + target });
     }
+    const under = kind === 'weighted' && floor ? working.findIndex(s => s.r < floor) : -1;
 
     const rls = working.map(s => s.rl).filter(x => x != null);
     const rl = rls.length ? Math.min(...rls) : null;
@@ -171,10 +175,11 @@
       reps = reps.map((x, j) => (below(j) ? cap(x + add) : x));
       reason = rl + ' left: +' + add + ' rep' + (add === 1 ? '' : 's') + ' on every set' + (target && kind === 'weighted' ? ' below ' + target : '');
     }
+    if (under >= 0) { reason = 'Set ' + (under + 1) + ' fell below ' + floor + ' last time: weight held. Drop a step if it happens again. ' + reason; base.warn = base.warn || 'floor'; }
     if (flagged) { reason = 'Integrity alert last time: weight held. ' + reason; base.warn = 'flag'; }
     return Object.assign(base, { sets: out(), reason });
   }
 
-  root.Plan = { planExercise, nextWeight, prevWeight, ladder, stepFor, kindOf, summary, volume, compare, daysBetween, isAway };
+  root.Plan = { planExercise, floorOf, nextWeight, prevWeight, ladder, stepFor, kindOf, summary, volume, compare, daysBetween, isAway };
   if (typeof module !== 'undefined') module.exports = root.Plan;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.15';
+  const VERSION = '2.16';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -145,7 +145,7 @@
     const p = Plan.planExercise(name, day, data, row, today());
     const ex = { name, kind: p.kind, load: info.load != null && info.load !== 0 ? info.load : (row && row.load) || (p.kind === 'weighted' ? 1 : 0),
       step: Plan.stepFor(info, data.settings), reason: p.reason, last: p.last, lastVol: p.lastVol, warn: p.warn,
-      target: p.target, ss: (row && row.superset) || '', from: opts.from || null, sets: [] };
+      target: p.target, floor: p.floor || 0, stepUp: !!p.stepUp, ss: (row && row.superset) || '', from: opts.from || null, sets: [] };
     p.sets.forEach(t => {
       if (opts.dbMax && info.equipment === 'Dumbbell' && t.weight > opts.dbMax) t.weight = opts.dbMax;
       ex.sets.push(newSet(ex, t, false));
@@ -1453,7 +1453,7 @@
     if (!s.done) h += '</div>';
     return h;
   }
-  const cols = ex => ex.kind === 'weighted' ? '<div class="cols"><span>kg</span><span>reps</span></div>' : ex.kind === 'bodyweight' ? '<div class="cols"><span>reps</span></div>' : '';
+  const cols = ex => ex.kind === 'weighted' ? '<div class="cols"><span>kg</span><span>' + (ex.stepUp && ex.sets.some(x => !x.done) ? 'reps · min ' + ex.floor : 'reps') + '</span></div>' : ex.kind === 'bodyweight' ? '<div class="cols"><span>reps</span></div>' : '';
 
   // ---------- Folding finished exercises ----------
   let openBlk = {}, foldSeen = null, foldSid = null;
@@ -2084,6 +2084,9 @@
       setField(ex, s, b.dataset.f, cur + step); render();
     }
     else if (a === 'check') {
+      // Ticking a set elsewhere closes any finished exercise you had reopened.
+      const myKey = ex.ss ? 's' + ex.ss : 'e' + ei;
+      Object.keys(openBlk).forEach(k => { if (k !== myKey) delete openBlk[k]; });
       if (s.done) { s.done = false; s.rl = null; s.flag = false; queueSet(s, true); s.id = uid(); s.time = null; render(); return; }
       if (session.timer && session.timer.ei === ei && session.timer.si === si) session.timer = null;
       if ((ex.kind === 'weighted' || ex.kind === 'bodyweight') && !s.warm) askRepsLeft(ei, si); else completeSet(ei, si);
