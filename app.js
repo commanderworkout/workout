@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.17';
+  const VERSION = '2.18';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -344,6 +344,7 @@
   function render() {
     if (session && session.draft && view !== 'session') parkDraft();
     if (view !== 'session') openBlk = {};
+    if (view !== 'report' && view !== 'mission') Report.scanReset();
     if (data && data.routine && data.routine.length) { const d = routineDays().filter(x => !isShort(x) && !isBonus(x)); if (d.length) MAIN = d; }
     updatePill();
     if (view === 'settings') renderSettings();
@@ -1881,7 +1882,7 @@
       '<div class="stat c4"><b>' + (r.mins || '–') + '</b><span>minutes</span></div><div class="stat c7"><b>' + (r.away ? 'Away' : cnt('up') + ' ▲') + '</b><span>' + (r.away ? 'progression paused' : 'exercises up') + '</span></div></div></section>';
     if (r.recs && r.recs.length) html += '<section><h2 class="sec c1">Commendations</h2>' + commendHtml(r.recs) + '</section>';
     if (r.flags && r.flags.length) html += '<section><h2 class="sec c5">Integrity warnings</h2>' + r.flags.map(f => '<div class="exl"><b><i class="flagdot"></i> ' + esc(f.name) + '</b><span>' + (f.sets.length === 1 ? 'Set ' + f.sets[0] : 'Sets ' + f.sets.join(', ')) + ' · weight held next time</span></div>').join('') + '</section>';
-    html += '<section><h2 class="sec c3">Hull status</h2><div class="hullbox compiling">' + Report.bodySvg(r.muscles) +
+    html += '<section><h2 class="sec c3">Hull status</h2><div class="hullbox">' + Report.bodySvg(r.muscles) +
       '<div class="legend"><span><i class="l1"></i>Light</span><span><i class="l2"></i>Worked</span><span><i class="l3"></i>Full load</span></div></div></section>';
     if (prog.length && !r.away) html += '<section><h2 class="sec c4">Progress by exercise</h2><div class="tri3"><div class="stat c7"><b>' + cnt('up') + '</b><span>up</span></div><div class="stat c2"><b>' + cnt('same') + '</b><span>same</span></div><div class="stat c5"><b>' + cnt('down') + '</b><span>down</span></div></div>' +
       prog.map(p => '<button class="prog progb" data-a="exhist" data-n="' + esc(p.name) + '"><span class="nm">' + esc(p.name) + '</span>' + badge(p.cmp) + '<span class="sub">' + fmtN(p.vol) + unit(p.kind) + (p.last ? ' vs ' + fmtN(p.last) : '') + ' ›</span></button>').join('') +
@@ -1896,6 +1897,7 @@
     if (r.ids && r.ids.length && !r.deleted) html += '<section><button class="pillbtn delbtn" data-a="delworkout"><span class="lbl">Delete this mission</span><span class="meta">Removes ' + (r.total || r.ids.length) + ' sets from the sheet</span></button></section>';
     html += '</main>' + (fromLog ? '' : '<div class="foot"><button class="pillbtn c1 big" data-a="home"><span class="lbl">Done</span></button></div>');
     $app.innerHTML = html;
+    Report.scan($app.querySelector('.hullbox'), [view, r.date, r.day, (r.ids || [])[0]].join('|'));
   }
 
   // ---------- Setup ----------

@@ -240,26 +240,18 @@ section.fold .badge{font-size:11px;padding:2px 8px}body:has(.foot) main{padding-
 .hull .bodyfill,.hull .body{fill:#0c0e18}.hull .body{stroke:#5a6396;stroke-width:1}
 .hull .bodyline{fill:none;stroke:#5a6396;stroke-width:1.1;stroke-linejoin:round}
 .hull .seam{stroke:#06070c;stroke-width:1;fill:none}
-.hull .m{stroke-width:.8;stroke-linejoin:round}
+.hull .m{stroke-width:1.1;stroke-linejoin:round}
 .hull .l0{fill:#8f9dff;fill-opacity:.06;stroke:#4a5384}
-.hull .l1{fill:#8f9dff;fill-opacity:.95;stroke:#c3cbff;stroke-opacity:.7}
-.hull .l2{fill:#ff9e3d;fill-opacity:.95;stroke:#ffc27f;stroke-opacity:.7}
-.hull .l3{fill:#ff6f5e;fill-opacity:.95;stroke:#ffa597;stroke-opacity:.7}
+.hull .l1{fill:#8f9dff;fill-opacity:0.58;stroke:#b4bfff;stroke-opacity:1}
+.hull .l2{fill:#ff9e3d;fill-opacity:0.62;stroke:#ffc27f;stroke-opacity:1}
+.hull .l3{fill:#ff6f5e;fill-opacity:0.7;stroke:#ffa597;stroke-opacity:1}
 .hull .lead{fill:none;stroke-width:.9}.hull .lead.c1{stroke:#8f9dff}.hull .lead.c2{stroke:#ff9e3d}.hull .lead.c3{stroke:#ff6f5e}
 .hull .dot.c1{fill:#8f9dff}.hull .dot.c2{fill:#ff9e3d}.hull .dot.c3{fill:#ff6f5e}
 .hull .lbl{font:700 11px 'Avenir Next Condensed','Arial Narrow',sans-serif;letter-spacing:.06em}.hull .lbl.c1{fill:#8f9dff}.hull .lbl.c2{fill:#ff9e3d}.hull .lbl.c3{fill:#ff6f5e}
 .hull .sub{font:600 9px 'Avenir Next Condensed','Arial Narrow',sans-serif;fill:#8a8fa8;letter-spacing:.08em}
-.hull .sweep{animation:sweep 4s linear infinite}
 @keyframes sweep{from{transform:translateY(-40px)}to{transform:translateY(480px)}}
-.hull .scan{fill:#8fc7ff;opacity:0}
-.compiling .hull .scan{animation:scan 1.3s ease-in-out both}
-@keyframes scan{0%{opacity:.9;transform:translateY(0)}95%{opacity:.9;transform:translateY(476px)}100%{opacity:0;transform:translateY(476px)}}
-.compiling .hull .m.l1,.compiling .hull .m.l2,.compiling .hull .m.l3{animation:lightup .5s 1.2s both}
-.compiling .hull .shade{animation:lightup .5s 1.2s both}
-.compiling .hull .lead,.compiling .hull .dot,.compiling .hull .lbl,.compiling .hull .sub{animation:lightup .4s 1.5s both}
-@keyframes hullpulse{50%{opacity:.88}}
-.compiling .hull .m.l3{animation:lightup .5s 1.2s both,hullpulse 2.4s 1.7s ease-in-out infinite}
-@keyframes lightup{from{opacity:0}}
+.hull .sweep{opacity:0}.hull .sweep.loop{animation:sweep 4s linear infinite}
+.hull .call{opacity:0;transition:opacity .3s}.hull .call.in{opacity:1}
 @keyframes pulse{50%{opacity:.72}}
 .stat b{white-space:nowrap}
 .withpips{position:relative}.withpips .pips{position:absolute;left:14px;top:14px;margin:0}
