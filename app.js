@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '2.18';
+  const VERSION = '2.19';
   const $app = document.getElementById('app');
   // The planned days of the week: every routine day that isn't a short-week day (Full …) or Bonus. Set from the Routine tab on each render.
   let MAIN = ['Upper A', 'Upper B', 'Lower A', 'Lower B'];
@@ -186,13 +186,13 @@
   function engageCustom() {
     Sound.engage();
     const o = document.createElement('div'); o.className = 'engaging';
-    o.innerHTML = '<div class="sweepbar"></div><div class="eng-t">Engaging</div><div class="eng-d">' + esc(session.day) + '</div>';
+    o.innerHTML = '<div class="sweepbar"></div><div class="eng-t">Engaging</div><div class="eng-d">' + esc(session.day) + '</div>' + checkList(session.exercises);
     document.body.appendChild(o);
     setTimeout(() => {
       session.draft = false; session.custom = false; session.date = today(); session.started = new Date().toISOString();
       session.exercises.forEach(ex => ex.sets.forEach(s => { s.done = false; }));
       dropDraft(CUSTOM); save(); render(); window.scrollTo(0, 0); setTimeout(() => o.remove(), 250);
-    }, 950);
+    }, ENGAGE_MS);
   }
   function openDraft(day) {
     const d = drafts()[day];
@@ -217,12 +217,31 @@
     save(); view = 'session'; render(); window.scrollTo(0, 0);
   }
 
+  // Pre-flight check: the plan you are about to start, one line per exercise.
+  // list: exercises with their sets, as a mission or a draft holds them.
+  const ENGAGE_MS = 2000;
+  function checkList(list) {
+    const gap = Math.min(150, Math.round(1650 / Math.max(1, list.length)));
+    return '<div class="chk" style="--gap:' + gap + 'ms">' + list.map((x, i) => {
+      const s = x.sets.filter(y => !y.warm), w = Math.max(0, ...s.map(y => y.weight || 0));
+      const v = !s.length ? '' : x.kind === 'timed' ? s.length + ' × ' + s[0].dur + ' s' : x.kind === 'cardio' ? Math.round((s[0].dur || 0) / 60) + ' min' : s.length + ' × ' + (w ? kgs(w) + ' kg' : Math.max(...s.map(y => y.reps || 0)) + ' reps');
+      return '<i style="--i:' + i + '"><u>' + esc(x.name) + '</u><b>' + v + '</b></i>';
+    }).join('') + '</div>';
+  }
+  // What a start would hold, worked out the same way as startSession does.
+  function plannedList(day, opts) {
+    try {
+      if (opts && opts.away) return opts.list.filter(x => x.name).map(x => buildExercise(x.name, 'Away · ' + day, x.row, { from: x.from, dbMax: opts.dbMax }));
+      const dr = drafts()[day];
+      return dr ? dr.exercises : data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order).map(r => buildExercise(r.exercise, day, r));
+    } catch (e) { return []; } // the check is only for show: never let it stop a start
+  }
   function engage(day, opts) {
     Sound.engage();
     const o = document.createElement('div'); o.className = 'engaging';
-    o.innerHTML = '<div class="sweepbar"></div><div class="eng-t">Engaging</div><div class="eng-d">' + esc(opts && opts.away ? 'Away · ' + day : day) + '</div>';
+    o.innerHTML = '<div class="sweepbar"></div><div class="eng-t">Engaging</div><div class="eng-d">' + esc(opts && opts.away ? 'Away · ' + day : day) + '</div>' + checkList(plannedList(day, opts));
     document.body.appendChild(o);
-    setTimeout(() => { startSession(day, opts); setTimeout(() => o.remove(), 250); }, 950);
+    setTimeout(() => { startSession(day, opts); setTimeout(() => o.remove(), 250); }, ENGAGE_MS);
   }
 
   // ---------- Finishing and the report ----------
@@ -320,7 +339,9 @@
     const p = Math.min(4, solid + hollow * 0.5);
     return p >= 4 ? 'Captain' : p >= 3 ? 'Commander' : p >= 2.5 ? 'Lt Commander' : p >= 2 ? 'Lieutenant' : p >= 1.5 ? 'Lieutenant jg' : p >= 0.5 ? 'Ensign' : 'Cadet';
   }
-  function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y0) / 864e5 + 1) / 7); }
+  // Training weeks since the start of regular training. Monday to Sunday; the week holding the start date is week 1.
+  const TRAIN_START = '2026-01-02';
+  function trainWeek() { return Math.round((parseD(weekStart()) - parseD(weekStart(TRAIN_START))) / 6048e5) + 1; }
   // An LCARS bracket frame: elbow top and bottom, a rail with a readout, and the content inside.
   function frame(cls, title, code, num, body, extraRail, cap) {
     return '<section><div class="lf ' + cls + '"><div class="lf-el top"></div><div class="lf-bar top"><span class="ln"></span><span class="ln k2"></span><span class="ln k4"></span>' + (cap || '<span class="cap"></span>') + '<span class="ttl">' + title + '</span></div>' +
@@ -363,9 +384,46 @@
   }
 
   // ---------- Home ----------
-  function dayButton(d, cls, meta, tag) {
-    return '<button class="pillbtn ' + cls + (d === pickDay ? ' sel' : '') + '" data-a="pick" data-day="' + esc(d) + '"><span class="lbl">' + esc(d) + '</span>' +
-      '<span class="meta">' + esc(meta) + '</span>' + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</button>';
+  // The Briefing button opens the real plan for the selected day in a floating panel.
+  function briefPanel(day) {
+    const rows = data.routine.filter(r => r.day === day).sort((a, b) => a.order - b.order), dft = drafts()[day];
+    const items = dft ? dft.exercises.map(ex => ({ name: ex.name, ss: ex.ss, kind: ex.kind, sets: ex.sets }))
+      : rows.map(r => { let pl; try { pl = Plan.planExercise(r.exercise, day, data, r, today()); } catch (e) { pl = null; } return { name: r.exercise, ss: r.superset, kind: (pl && pl.kind) || kindFor(r.exercise), sets: (pl && pl.sets) || [] }; });
+    const moved = dft && dft.sig !== planSig(day);
+    const list = items.map((r, i) => {
+      const ps = r.sets.filter(x => !x.warm), kind = r.kind;
+      const same = f => ps.every(x => x[f] === ps[0][f]);
+      const nums = f => same(f) ? String(ps[0][f]) : ps.map(x => x[f]).join('/');
+      const what = !ps.length ? '' : kind === 'timed' ? (same('dur') ? ps.length + ' × ' + ps[0].dur + 's' : nums('dur') + ' s')
+        : kind === 'cardio' ? Math.round((ps[0].dur || 0) / 60) + ' min'
+        : (same('reps') ? ps.length + ' × ' + ps[0].reps : nums('reps')) + (ps.some(x => x.weight) ? ' @ ' + nums('weight') + ' kg' : '');
+      return '<div class="blr"><i>' + (r.ss ? esc(r.ss) : i + 1) + '</i><span>' + esc(r.name) + '</span><b>' + what + '</b></div>';
+      }).join('');
+    const bg = floatPanel('br', frame('fs', 'Briefing', 'BR', ('0' + items.length).slice(-2),
+      '<div class="ov-h">' + esc(day) + ' · ~' + estMinutes(day) + ' min' + (dft ? ' · draft from ' + fmtDay(dft.made) : '') + '</div>' + (moved ? '<p class="dmoved">The plan has moved since you drafted this. Keep yours, or reset to see the new proposal.</p>' : '') +
+      '<div class="ov-s bl">' + list + '</div><div class="ov-f"><button class="pillbtn c3" data-o="edit"><span class="lbl">' + (dft ? 'Edit draft' : 'Edit plan') + '</span></button>' + (dft ? '<button class="pillbtn c4" data-o="reset"><span class="lbl">Reset</span></button>' : '') + '</div>'));
+    bg.querySelector('[data-o=edit]').addEventListener('click', () => { Sound.tap(); closeSheet(); openDraft(day); });
+    const rs = bg.querySelector('[data-o=reset]');
+    if (rs) rs.addEventListener('click', () => { Sound.tap(); confirmSheet('Throw away your edits to ' + day + ' and go back to the proposal?', () => { dropDraft(day); render(); toast('Back to the proposal'); }, 'Reset'); });
+  }
+  // A floating glass panel: tap outside to close.
+  function floatPanel(cls, html) {
+    closeSheet();
+    const bg = document.createElement('div'); bg.className = 'ov-bg'; bg.id = 'sheet'; bg.innerHTML = '<div class="ov ' + cls + '">' + html + '</div>';
+    document.body.appendChild(bg); requestAnimationFrame(() => bg.classList.add('in'));
+    bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); });
+    return bg;
+  }
+  // The Reduced button opens a floating panel: tap a workout to select it, or tap outside to close.
+  function reducedPanel() {
+    const ws = weekStart(), days = routineDays().filter(isShort);
+    const body = days.map(d => {
+      const rows = data.routine.filter(r => r.day === d).sort((a, b) => a.order - b.order), ld = lastDoneOf(d), done = ld && ld >= ws;
+      return '<button class="rdp' + (done ? ' done' : '') + (d === pickDay ? ' sel' : '') + '" data-day="' + esc(d) + '"><span class="h"><b>' + esc(d) + '</b><em>' + (done ? '✓ ' + fmtDay(ld).split(' ')[0] : ld ? 'Last ' + fmtDate(ld) : 'Not done yet') + '</em></span>' +
+        '<span class="m">' + rows.length + ' exercises · ~' + estMinutes(d) + ' min</span>'+ '</button>';
+    }).join('');
+    const bg = floatPanel('rd', frame('ft', 'Reduced protocol', 'RP', ('0' + days.length).slice(-2), body));
+    bg.querySelectorAll('.rdp').forEach(b => b.addEventListener('click', () => { Sound.tap(); pickDay = b.dataset.day; closeSheet(); render(); }));
   }
   function estMinutes(day) {
     const rows = data.routine.filter(r => r.day === day);
@@ -373,7 +431,15 @@
     return Math.round(sets * (0.75 + (data.settings.rest || 60) / 60) / 5) * 5;
   }
 
-  let shortOpen = false, pickDay = null, briefOpen = false;
+  // Mostly for looks: log numbers and kg of your recent missions, rolling past on the right of the home header.
+  function logTicker() {
+    const rows = missionList().map(m => ({ c: logCode(m.date).slice(4), v: missionStats(m).vol })).filter(x => x.v > 0).slice(0, 40);
+    if (rows.length < 6) return '';
+    const one = rows.map(x => '<i><u>' + x.c + '</u><b>' + fmtN(x.v) + '</b></i>').join(''), secs = rows.length * 1.6;
+    // The list runs twice for a seamless loop. The delay keeps the roll going where it was when the screen redraws.
+    return '<div class="ltick" aria-hidden="true"><div style="animation-duration:' + secs + 's;animation-delay:-' + (performance.now() / 1000 % secs).toFixed(2) + 's">' + one + one + '</div></div>';
+  }
+  let pickDay = null;
   function renderHome() {
     const gear = '<button class="gear" data-a="settings">Setup</button>';
     if (!data) {
@@ -387,7 +453,7 @@
     const n = st.cur.n, fullNow = MAIN.every(d => st.cur.main.has(d));
     const wk = weekLists(ws), fullNow2 = isFullWeek(ws, wk.list), sy = syncState();
     const surname = ((data.settings && data.settings.name) || '').trim().split(/\s+/).pop();
-    let html = header('Welcome aboard', '', '', '<b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b><br><span id="greetsys" class="gsys ' + sy.c + '">' + esc(sy.line) + '</span>') + '<main>';
+    let html = header('Welcome aboard', '', logTicker(), '<b>' + esc(rankOf(wk.list, fullNow2)) + (surname ? ' ' + esc(surname) : '') + '</b><br><span id="greetsys" class="gsys ' + sy.c + '">' + esc(sy.line) + '</span>') + '<main>';
     if (lastError && navigator.onLine) html += '<p class="alert">' + esc(lastError) + '</p>';
     if (!session) html += debriefCard();
     // Status report
@@ -402,7 +468,7 @@
       const at = hrs.length ? ' at ' + ('0' + Math.max(...hrs)).slice(-2) + ':00' : '';
       stepsRow = '<div class="srow' + (al && al.low ? ' low' : '') + '"><span class="k">Steps</span><span class="t1"><span style="color:var(--c2)">' + fmtN(td.total) + '</span> today' + at + '<br><span style="color:var(--muted)">' + (wk7.length ? fmtN(avgOf(wk7)) + ' a day, 7 days' : 'average from tomorrow') + (al && al.low ? ' · low' : '') + '</span></span></div>';
     }
-    html += frame('fr', 'Status report', 'WK', String(isoWeek(new Date())),
+    html += frame('fr', 'Status report', 'WK', String(trainWeek()),
       '<div class="srow"><span class="k">This week</span>' + rankHtml(wk.list, wk.cardio, fullNow2) + '<span class="t1" style="color:var(--c2)">' + (n < 2 ? (2 - n) + ' to minimum' : fullNow ? 'Minimum met<br><span style="color:var(--c7)">Full week</span>' : 'Minimum met<br><span style="color:var(--muted)">' + (MAIN.length - st.cur.main.size) + ' to go</span>') + '</span></div>' +
       (last ? '<div class="srow"><span class="k">Last mission</span><span class="t1"><span style="color:' + dayColour(last.day) + '">' + esc(last.day || 'No day') + '</span> · ' + lastWhen + '</span></div>' : '') +
       stepsRow +
@@ -422,32 +488,14 @@
       ? '<button class="gl" data-a="resume"><b>Continue</b><span>' + esc(session.day) + ' · in progress</span></button>'
       : sel ? '<button class="gl" data-a="engage" data-day="' + esc(sel) + '"><b>Engage</b><span>' + esc(sel) + ' · ' + data.routine.filter(r => r.day === sel).length + ' ex · ~' + estMinutes(sel) + ' min</span></button>'
       : '<button class="gl" data-a="away"><b>Engage</b><span>Build a session</span></button>';
-    const side = (bonus.length ? '<button class="sb1' + (!session && sel === bonus[0] ? ' sel' : '') + '" data-a="pick" data-day="' + esc(bonus[0]) + '"' + (doneWk[bonus[0]] ? ' style="background:var(--panel2);color:var(--muted)"' : '') + '>' + (doneWk[bonus[0]] ? '✓ ' : '') + 'Bonus</button>' : '') +
-      (short.length ? '<button class="sb2' + (shortOpen ? ' on' : '') + '" data-a="shortweek">Reduced</button>' : '');
+    const dft = sel && drafts()[sel];
+    const side = !session && sel ? '<button class="brb" data-a="brief" data-day="' + esc(sel) + '"><b>Briefing</b>' + (dft ? '<em>Draft</em>' : '') + '</button>' : '';
     mb += '<div class="big">' + (side ? '<div class="side">' + side + '</div>' : '') + engage + '</div>';
-    if (!session && sel) {
-      const rows = data.routine.filter(r => r.day === sel).sort((a, b) => a.order - b.order), dft = drafts()[sel];
-      const items = dft ? dft.exercises.map(ex => ({ name: ex.name, ss: ex.ss, kind: ex.kind, sets: ex.sets }))
-        : rows.map(r => { let pl; try { pl = Plan.planExercise(r.exercise, sel, data, r, today()); } catch (e) { pl = null; } return { name: r.exercise, ss: r.superset, kind: (pl && pl.kind) || kindFor(r.exercise), sets: (pl && pl.sets) || [] }; });
-      const moved = dft && dft.sig !== planSig(sel);
-      mb += '<button class="brief' + (briefOpen ? ' on' : '') + '" data-a="brief"><span class="k">Briefing' + (dft ? ' <em class="dtag">Draft</em>' : '') + '</span><span>' + items.length + ' exercises ' + (briefOpen ? '▾' : '▸') + '</span></button>';
-      if (briefOpen) mb += (moved ? '<p class="dmoved">The plan has moved since you drafted this on ' + fmtDay(dft.made) + '. Keep yours, or reset to see the new proposal.</p>' : '') + '<div class="bl">' + items.map((r, i) => {
-        const ps = r.sets.filter(x => !x.warm), kind = r.kind;
-        const same = f => ps.every(x => x[f] === ps[0][f]);
-        const nums = f => same(f) ? String(ps[0][f]) : ps.map(x => x[f]).join('/');
-        const what = !ps.length ? '' : kind === 'timed' ? (same('dur') ? ps.length + ' × ' + ps[0].dur + 's' : nums('dur') + ' s')
-          : kind === 'cardio' ? Math.round((ps[0].dur || 0) / 60) + ' min'
-          : (same('reps') ? ps.length + ' × ' + ps[0].reps : nums('reps')) + (ps.some(x => x.weight) ? ' @ ' + nums('weight') + ' kg' : '');
-        return '<div class="blr"><i>' + (r.ss ? esc(r.ss) : i + 1) + '</i><span>' + esc(r.name) + '</span><b>' + what + '</b></div>';
-      }).join('') + '</div><div class="bact"><button class="c3" data-a="dedit" data-day="' + esc(sel) + '">' + (dft ? 'Edit draft' : 'Edit plan') + '</button>' + (dft ? '<button class="c4" data-a="dreset" data-day="' + esc(sel) + '">Reset to proposal</button>' : '') + '</div>';
-    }
-    if (short.length && shortOpen) {
-      const sd = short.filter(d => doneWk[d]);
-      mb += '<div class="rp"><div class="rp-h"><span class="k">Reduced protocol</span><span class="chev">' + (sd.length ? sd.map(d => esc(d) + ' done ' + fmtDay(doneWk[d]).split(' ')[0]).join(' · ') : 'Standing by') + ' ▾</span></div>' +
-        short.map(d => doneWk[d] ? dayButton(d, 'done', 'Done ' + fmtDay(doneWk[d]), '✓') : dayButton(d, 'c6', lastDoneOf(d) ? 'Last ' + fmtDate(lastDoneOf(d)) : '', '')).join('') + '</div>';
-    }
-    mb += '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>' +
-      '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away</b></button><button class="c4" data-a="blank"><small>' + (drafts()[CUSTOM] ? 'Resume' : 'Build') + '</small><b>' + (drafts()[CUSTOM] ? esc(drafts()[CUSTOM].name) : 'Custom') + '</b></button></div>';
+    const two = (bonus.length ? '<button class="c3' + (!session && sel === bonus[0] ? ' sel' : '') + (doneWk[bonus[0]] ? ' dn' : '') + '" data-a="pick" data-day="' + esc(bonus[0]) + '"><b>' + (doneWk[bonus[0]] ? '✓ ' : '') + 'Bonus</b></button>' : '') +
+      (short.length ? '<button class="c6' + (!session && sel && isShort(sel) ? ' sel' : '') + '" data-a="shortweek"><b>Reduced</b></button>' : '');
+    if (two) mb += '<div class="qlog alt">' + two + '</div>';
+    mb += '<div class="qlog"><button class="c6" data-a="away"><small>Build</small><b>Away</b></button><button class="c4" data-a="blank"><small>' + (drafts()[CUSTOM] ? 'Resume' : 'Build') + '</small><b>' + (drafts()[CUSTOM] ? esc(drafts()[CUSTOM].name) : 'Custom') + '</b></button></div>' +
+      '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>';
     html += frame('fm', 'Missions', 'MS', ('0' + n).slice(-2), mb);
     // Systems
     const lm = missionList()[0], w = latest('kg'), alerts = balanceAlerts();
@@ -745,7 +793,7 @@
     const ws = weekStart(), mk = monthKey(today());
     const swims = cardioSessions(isSwim), walks = cardioSessions(isWalk), runs = cardioSessions(isRun);
     const swW = swims.filter(x => x.date >= ws).length, kmW = walks.concat(runs).filter(x => x.date >= ws).reduce((a, x) => a + walkDist(x), 0) / 1000;
-    let h = frame('fr', 'Cardio status', 'WK', String(isoWeek(new Date())),
+    let h = frame('fr', 'Cardio status', 'WK', String(trainWeek()),
       '<div class="srow"><span class="k">This week</span><span class="t1"><span style="color:var(--c3)">' + swW + (swW === 1 ? ' swim' : ' swims') + '</span> · <span style="color:var(--c2)">' + kmW.toFixed(1) + ' km</span> on foot</span></div>' +
       stepsReadout() +
       '<div class="qlog"><button class="c3" data-a="swim"><small>Log</small><b>Swim</b></button><button class="c2" data-a="walk"><small>Log</small><b>Walk</b></button><button class="c5" data-a="run"><small>Log</small><b>Run</b></button></div>');
@@ -2021,7 +2069,7 @@
     else if (a === 'resume') { view = 'session'; render(); }
     else if (a === 'report') { view = 'report'; render(); window.scrollTo(0, 0); }
     else if (a === 'pick') { if (session) { toast('Finish ' + session.day + ' first'); return; } pickDay = b.dataset.day; render(); }
-    else if (a === 'brief') { briefOpen = !briefOpen; render(); }
+    else if (a === 'brief') briefPanel(b.dataset.day);
     else if (a === 'unfold') { openBlk[b.dataset.k] = true; render(); }
     else if (a === 'cengage') { if (session && session.custom && session.exercises.length) engageCustom(); }
     else if (a === 'cdiscard') confirmSheet('Discard this custom mission?', () => { session = null; save(); dropDraft(CUSTOM); view = 'home'; render(); }, 'Discard');
@@ -2066,7 +2114,7 @@
     else if (a === 'stepsfold') { stepsOpen = !stepsOpen; store.set('stepsOpen', stepsOpen); render(); }
     else if (a === 'stepsview') { stepsView = b.dataset.v; render(); }
     else if (a === 'year') { yearOpen = !yearOpen; store.set('yearOpen', yearOpen); yearAnim = yearOpen; render(); }
-    else if (a === 'shortweek') { shortOpen = !shortOpen; render(); }
+    else if (a === 'shortweek') { if (session) { toast('Finish ' + session.day + ' first'); return; } reducedPanel(); }
     else if (a === 'run') runSheet();
     else if (a === 'exrange') { exhRange = b.dataset.rg; render(); }
     else if (a === 'histback') { view = histBack === 'exhist' ? 'home' : histBack; render(); if (view === 'session' && session) {} }
